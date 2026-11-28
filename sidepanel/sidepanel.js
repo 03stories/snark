@@ -3,6 +3,7 @@ import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
+import { loadExpandedFolders, saveExpandedFolders } from './folder-state.js';
 import * as F from '../core/favorites.js';
 import * as FI from '../core/favicons.js';
 import * as B from '../core/backup.js';
@@ -54,20 +55,12 @@ let pendingReason = null;  // why the next scroll-snap happened: 'user' | 'tab' 
 const lastActive = new Map(); // space key -> last active tab id
 
 // ---------------------------------------------------------------- per-viewer UI state
-const ui = (() => {
-  try {
-    const o = JSON.parse(localStorage.getItem('ui') || '{}');
-    return { collapsed: new Set(o.collapsed || []), view: 'spaces' };
-  } catch {
-    return { collapsed: new Set(), view: 'spaces' };
-  }
-})();
-function saveUi() {
-  try { localStorage.setItem('ui', JSON.stringify({ collapsed: [...ui.collapsed] })); } catch {}
-}
-function toggleCollapsed(key) {
-  ui.collapsed.has(key) ? ui.collapsed.delete(key) : ui.collapsed.add(key);
-  saveUi();
+const ui = { expandedFolders: new Set(), view: 'spaces' };
+const folderKey = (id, archived) => archived ? `archive:${id}` : id;
+
+function toggleFolder(key) {
+  if (!ui.expandedFolders.delete(key)) ui.expandedFolders.add(key);
+  saveExpandedFolders(windowId, ui.expandedFolders);
   render();
 }
 
@@ -313,7 +306,7 @@ function childrenHtml(parentId, depth) {
 }
 
 function folderHtml(f, depth) {
-  const collapsed = ui.collapsed.has(f.id);
+  const collapsed = !ui.expandedFolders.has(f.id);
   const count = T.pinsUnder(state.tree, f.id).length;
   return `<div class="row folder${collapsed ? ' collapsed' : ''}" data-kind="folder" data-id="${f.id}" draggable="true" style="--d:${depth}">
       ${CHEV}${isArchiveFolder(f) ? ARCHIVE_FOLDER : FOLDER}<span class="title">${esc(f.title)}</span>
@@ -399,7 +392,7 @@ function archRowHtml(n, depth = 0, top = true) {
   const when = top ? `archived ${timeAgo(at)}${hours ? ` · removed ${inDays(at + hours * 3600e3 - Date.now())}` : ''}` : '';
   const restoreBtn = '<button data-act="arch-restore" title="Put back where it was">↩︎</button>';
   if (n.type === 'folder') {
-    const collapsed = !ui.collapsed.has(`open:${n.id}`); // archived folders start collapsed
+    const collapsed = !ui.expandedFolders.has(folderKey(n.id, true));
     const count = T.pinsUnder(state.tree, n.id).length;
     return `<div class="row folder afolder${collapsed ? ' collapsed' : ''}" data-kind="afolder" data-id="${n.id}" draggable="true" style="--d:${depth}">
         ${CHEV}${FOLDER}<span class="title">${esc(n.title)} ${from}</span>
@@ -597,10 +590,9 @@ function revealNode(id, { reason = 'reveal' } = {}) {
   if (!n) return;
   const archived = T.isArchived(tree, id);
   for (let a = T.byId(tree, n.parent); a && a.parent != null; a = T.byId(tree, a.parent)) {
-    if (archived) ui.collapsed.add(`open:${a.id}`); // archived folders start collapsed, so "open" is the flag
-    else ui.collapsed.delete(a.id);
+    ui.expandedFolders.add(folderKey(a.id, archived));
   }
-  saveUi();
+  saveExpandedFolders(windowId, ui.expandedFolders);
   if (archived) {
     setFlash(n.type === 'pin' ? 'apin' : 'afolder', id);
     setView('archive');
@@ -620,8 +612,7 @@ async function showEntry(e, { open = false } = {}) {
     case 'pin':
       return revealNode(e.id, { reason: open && !e.archived ? 'tab' : 'reveal' });
     case 'folder':
-      if (e.archived) ui.collapsed.add(`open:${e.id}`);
-      else ui.collapsed.delete(e.id);
+      ui.expandedFolders.add(folderKey(e.id, e.archived));
       return revealNode(e.id);
     case 'space': {
       if (!state.spaceMap.has(e.id)) return;
@@ -996,7 +987,11 @@ function menuFor(row) {
       { label: 'Open all', run: () => T.openFolder(id, opts()) },
       { label: 'Close all', run: () => T.closeFolder(id) },
       '-',
-      { label: 'New folder inside', run: async () => { ui.collapsed.delete(id); saveUi(); renameNewNode(await T.newFolder(id)); } },
+      { label: 'New folder inside', run: async () => {
+        ui.expandedFolders.add(id);
+        saveExpandedFolders(windowId, ui.expandedFolders);
+        await renameNewNode(await T.newFolder(id));
+      } },
       { label: 'Rename…', run: () => renameRow(row) },
       ...moveToSpaceItems((key) => async () => T.moveTo(id, await rootIdFor(key), null, opts()), id),
       '-',
@@ -1276,7 +1271,7 @@ document.addEventListener('click', async (e) => {
   const { kind, id } = row.dataset;
   switch (kind) {
     case 'pin': await T.openPin(id, opts()); break;
-    case 'folder': toggleCollapsed(id); break;
+    case 'folder': toggleFolder(id); break;
     case 'fav': {
       const f = state.favs.find((x) => x.id === id);
       if (f) await F.openFav(f, windowId);
@@ -1296,7 +1291,7 @@ document.addEventListener('click', async (e) => {
       if (n) await chrome.tabs.create({ windowId, url: n.url }); // opens as a normal tab; stays archived
       break;
     }
-    case 'afolder': toggleCollapsed(`open:${id}`); break;
+    case 'afolder': toggleFolder(folderKey(id, true)); break;
   }
 });
 
@@ -1391,7 +1386,7 @@ function dropTarget(e) {
     if (kind === 'folder') {
       const n = T.byId(tree, id);
       if (y < 0.25) return { el: row, pos: 'before', parent: n.parent, before: id };
-      if (y > 0.75 && ui.collapsed.has(id)) return { el: row, pos: 'after', parent: n.parent, before: T.nextSiblingId(tree, id) };
+      if (y > 0.75 && !ui.expandedFolders.has(id)) return { el: row, pos: 'after', parent: n.parent, before: T.nextSiblingId(tree, id) };
       return { el: row, pos: 'into', parent: id, before: null };
     }
     if (kind === 'space' || kind === 'space-empty') return { el: row, pos: 'into', spaceKey: id };
@@ -1566,6 +1561,7 @@ function connectPanel() {
 chrome.windows.getCurrent().then(async (w) => {
   windowId = w.id;
   connectPanel();
+  ui.expandedFolders = await loadExpandedFolders(windowId);
   await F.seedFavorites();
   await render();
   markReady();

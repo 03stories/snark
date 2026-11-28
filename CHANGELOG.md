@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Folders start collapsed when Snark starts. They stay open when you reopen the sidebar during the same Chrome session.
+
 ## 1.4.4
 
 - Assign ⌘D to **Duplicate current tab** in Chrome’s extension shortcuts to duplicate the focused tab.
