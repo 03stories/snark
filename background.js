@@ -40,6 +40,9 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 chrome.commands.onCommand.addListener((command, tab) => {
   if (!tab) return;
+  if (command === 'duplicate-tab') {
+    return void chrome.tabs.duplicate(tab.id).catch(console.warn);
+  }
   if (command === 'search-snark') {
     // Pressed in the sidebar: Chrome can't hand focus from there to the page, so use the centered window.
     const inPage = !panelFocused.get(tab.windowId);

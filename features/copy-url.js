@@ -18,7 +18,7 @@ function stripTracking(url) {
 
 export function init() {
   chrome.commands.onCommand.addListener(async (command, tab) => {
-    if (command !== 'copy-url' && command !== 'copy-url-markdown') return;
+    if (command !== 'copy-url') return;
     const cfg = await getFeature(id);
     if (!cfg.enabled) return;
 
@@ -26,12 +26,8 @@ export function init() {
     if (!tab?.url) return;
 
     const url = cfg.stripTracking ? stripTracking(tab.url) : tab.url;
-    const markdown = command === 'copy-url-markdown';
-    const title = (tab.title || url).replace(/([[\]])/g, '\\$1');
-    const text = markdown ? `[${title}](${url})` : url;
-
-    await copyText(text);
-    if (cfg.showToast) await toast(tab.id, markdown ? 'Copied Markdown link' : 'Copied URL');
+    await copyText(url);
+    if (cfg.showToast) await toast(tab.id, 'Copied URL');
     else await flashBadge(tab.id);
   });
 }

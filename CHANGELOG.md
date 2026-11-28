@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.4
+
+- Assign ⌘D to **Duplicate current tab** in Chrome’s extension shortcuts to duplicate the focused tab.
+- New spaces automatically get a random unused color. When all nine colors are in use, Snark randomly reuses one.
+- Removed keyboard shortcuts for copying a tab URL as Markdown, switching spaces, and pinning the current tab. You can still switch spaces and pin tabs from the sidebar.
+
 ## 1.4.3
 
 - When you browse away from a saved tab’s pinned URL, its row shows the saved pin followed by the current page. Click the saved pin to go back.

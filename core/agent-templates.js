@@ -1,7 +1,8 @@
 // Files Snark writes into the agent folder. AGENTS.md, CLAUDE.md and skills/* are only
 // created if missing (so your edits stick); commands.schema.json is regenerated each time.
 
-import { THEME_KEYS, COLORS } from './agent-ops.js';
+import { THEME_KEYS } from './agent-ops.js';
+import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
@@ -11,9 +12,10 @@ export const AGENTS_MD_REPLACEABLE = [
   '9045f56b214c277ce2fdf07d47330ba9b8a18ae343984e209a4ba6951a534704', // v0.5.0
   'a0f0d0ae59b8aa56eb17172857ee6e89851910d75529d2b26647e7d66188c6de', // v0.5.1 (as myArc)
   '39549f3703bf1505e1df3dcaeb1c392bfa4f3df773610d4acdff4f4a45e1b8b6', // v1.1.0
+  '9bc8b9e11e060c3cc270044c4105b19e364b96e6e2629dd69d52db7031af8960', // AGENTS.md v7
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v7. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v8. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -88,6 +90,8 @@ re-sending a command is safe.
 ### Ops
 
 **createSpace** creates a space, optionally with contents.
+If you omit \`color\`, Snark keeps the color of a matching Chrome tab group or picks a random
+unused color for a new space. Snark randomly reuses a color once all nine are in use.
 \`\`\`json
 { "op": "createSpace", "title": "Vector DBs", "icon": "🧠", "theme": "lilac", "color": "purple",
   "ifExists": "error",

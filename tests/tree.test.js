@@ -9,6 +9,22 @@ const order = (nodes, parent) => T.childrenOf(nodes, parent).map((n) => n.id);
 
 const sample = () => [f('S'), p('a', 'S'), f('F', 'S'), p('b', 'F'), p('c', 'F'), p('d', 'S'), f('S2')];
 
+test('space colors account for saved spaces and the colors Chrome groups actually show', () => {
+  const tree = [
+    f('Legacy'),
+    { ...f('Saved'), color: 'blue' },
+    { ...f('Live'), color: 'orange' },
+    { ...f(T.ARCHIVE_ID), color: 'orange' },
+    { ...f('Nested', 'Saved'), color: 'orange' },
+  ];
+  const groups = ['red', 'yellow', 'green', 'pink', 'purple', 'cyan'].map((color) => ({ color, title: color }));
+  groups[0].title = 'Live';
+
+  assert.equal(T.randomSpaceColor(tree, groups), 'orange');
+  groups.push({ color: 'orange', title: 'Another group' });
+  assert.ok(T.SPACE_COLORS.includes(T.randomSpaceColor(tree, groups)));
+});
+
 test('childrenOf keeps array order', () => {
   assert.deepEqual(order(sample(), 'S'), ['a', 'F', 'd']);
   assert.deepEqual(order(sample(), null), ['S', 'S2']);

@@ -9,7 +9,6 @@
 import * as T from './tree.js';
 import { THEMES } from '../sidepanel/themes.js';
 
-export const COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
 export const THEME_KEYS = Object.keys(THEMES);
 const UNDO_KEY = 'agentUndo';
 const UNDO_MAX = 20;
@@ -41,7 +40,7 @@ function checkStyle(o, where) {
     out.theme = o.theme;
   }
   if (o.color != null) {
-    if (!COLORS.includes(o.color)) fail(`${where}: unknown color "${o.color}" (use one of ${COLORS.join(', ')})`);
+    if (!T.SPACE_COLORS.includes(o.color)) fail(`${where}: unknown color "${o.color}" (use one of ${T.SPACE_COLORS.join(', ')})`);
     out.color = o.color;
   }
   return out;
@@ -52,7 +51,7 @@ class Draft {
   constructor(tree, favorites, groups) {
     this.tree = structuredClone(tree);
     this.favorites = structuredClone(favorites);
-    this.groups = groups ?? [];
+    this.groups = (groups ?? []).map((group) => ({ ...group }));
     this.after = [];
     this.stats = { spaces: 0, folders: 0, pins: 0, favorites: 0, skipped: 0, updated: 0, moved: 0, archived: 0, restored: 0, removed: 0 };
     this.created = [];
@@ -61,7 +60,7 @@ class Draft {
   roots() { return T.spaceRoots(this.tree); }
 
   /** A space by id or title. A Chrome tab group with that title (but no saved space yet) becomes one. */
-  space(ref, { create = false, where = 'space' } = {}) {
+  space(ref, { create = false, where = 'space', color } = {}) {
     const key = typeof ref === 'object' && ref ? (ref.id ?? ref.title) : ref;
     if (key == null || key === '') fail(`${where}: missing space`);
     const byIdHit = this.roots().find((r) => r.id === key);
@@ -70,7 +69,10 @@ class Draft {
     if (byTitle) return byTitle;
     const group = this.groups.find((g) => norm(g.title) === norm(key));
     if (group || create) {
-      const root = { id: uid(), type: 'folder', parent: null, title: group?.title ?? checkTitle(String(key), where), color: group?.color ?? 'grey' };
+      const root = {
+        id: uid(), type: 'folder', parent: null, title: group?.title ?? checkTitle(String(key), where),
+        color: color ?? group?.color ?? T.randomSpaceColor(this.tree, this.groups),
+      };
       this.tree.push(root);
       this.stats.spaces++;
       this.created.push({ type: 'space', id: root.id, title: root.title });
@@ -149,7 +151,7 @@ const OPS = {
     const style = checkStyle(op, w);
     let root = d.roots().find((r) => norm(r.title) === norm(title));
     if (root && (op.ifExists ?? 'error') === 'error') fail(`${w}: a space called "${title}" already exists (use "ifExists": "merge" to add to it)`);
-    if (!root) root = d.space(title, { create: true, where: w });
+    if (!root) root = d.space(title, { create: true, where: w, color: style.color });
     Object.assign(root, style);
     if (op.items) d.addItems(root.id, op.items, op.position, w);
     return { space: root.id };
@@ -169,11 +171,17 @@ const OPS = {
       const title = checkTitle(op.title, w);
       if (title !== root.title) {
         const old = root.title;
+        const group = d.groups.find((g) => g.title === old);
+        if (group) group.title = title;
         root.title = title;
         d.after.push({ kind: 'renameGroup', from: old, to: title });
       }
     }
-    if (style.color) d.after.push({ kind: 'recolorGroup', title: root.title, color: style.color });
+    if (style.color) {
+      const group = d.groups.find((g) => g.title === root.title);
+      if (group) group.color = style.color;
+      d.after.push({ kind: 'recolorGroup', title: root.title, color: style.color });
+    }
     Object.assign(root, style);
     d.stats.updated++;
   },
