@@ -9,9 +9,9 @@ Snark is a Manifest V3 Chrome extension for spaces, pinned tabs, nested folders,
 
 ## Release versioning
 
-- Use a patch bump for user-facing fixes and small refinements. Use a minor bump for substantial new features or workflow changes. Keep the current version for documentation and sample-data changes.
-- Set the release version in `manifest.json` and add a matching `## <version>` section to `CHANGELOG.md` in the release pull request. A short title after the version is optional. Write concise, user-facing bullets in order of impact. Describe what people will notice and include any steps they need to take. These bullets can also be adapted for the Chrome Web Store listing description.
-- CI checks the changelog entry for the manifest version and uploads the ZIP as a workflow artifact for pull requests and pushes to `main`. For a deliberate GitHub Release, tag the merged release commit `v<version>` using the manifest version. The tag build uses that changelog section for the release notes and attaches the ZIP. Chrome Web Store listing edits and submissions are separate steps.
+- Regular pull requests keep the current `manifest.json` version. Add user-facing changes as concise bullets under `## Unreleased` at the top of `CHANGELOG.md`, creating the section when needed. Describe what people will notice and include any steps they need to take.
+- When ready to ship, open a release-preparation pull request. Use a patch bump for user-facing fixes and small refinements, or a minor bump for substantial new features or workflow changes. Set the version in `manifest.json` and move the unreleased bullets into a matching `## <version>` section in order of impact. If an untagged version is already set for the batch, keep it and fold the bullets into its existing section. A short title after the version is optional.
+- CI checks the changelog entry for the current manifest version and uploads the ZIP as a workflow artifact for pull requests and pushes to `main`. After the release-preparation pull request merges and checks pass, tag the commit you intend to ship as `v<version>` using its manifest version. The tag build uses that changelog section for the GitHub Release notes and attaches the ZIP. Chrome Web Store submission and listing edits happen separately.
 
 ## Development and checks
 
