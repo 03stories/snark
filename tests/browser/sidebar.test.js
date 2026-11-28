@@ -19,7 +19,11 @@ test('spaces adopt Chrome groups, assign unused colors, and drive tab activation
 
   await panel.locator('#bar').getByTitle('Chrome group', { exact: true }).click();
   await panel.waitForFunction(async (id) => (await chrome.tabs.get(id)).active, group.tab);
-  await menu(panel, panel.locator('.page-head').filter({ hasText: 'Chrome group' }), 'Rename…');
+  // The fixture hosts the sidebar in a regular tab. Bring it forward after checking activation.
+  await panel.bringToFront();
+  const groupHeader = panel.locator('.page-head').filter({ hasText: 'Chrome group' });
+  await groupHeader.locator('[data-act="menu"]').dispatchEvent('click');
+  await panel.locator('#menu').getByRole('button', { name: 'Rename…', exact: true }).click();
   await rename(panel, 'Renamed group');
   await panel.waitForFunction(async (id) => (await chrome.tabGroups.get(id)).title === 'Renamed group', group.group);
 });
