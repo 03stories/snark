@@ -1,7 +1,7 @@
 // The search page. It shows up two ways (features/search-launcher.js decides which):
 //   frame:  an iframe the launcher drops over the web page you're on, centered with the page dimmed
-//   window: a small window centered over the browser window, for pages Chrome won't let
-//           extensions draw on (New Tab, chrome://, the Web Store) and for ⌘K in the sidebar
+//   window: a small window centered over the browser window, for blocked pages and direct
+//           launches from the sidebar's slash key and search button
 // Picking a result opens it from here, then asks the sidebar to show it.
 
 import { createPalette } from './palette.js';

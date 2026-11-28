@@ -114,8 +114,8 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 
 ### Search (⌘K)
 - **⌘K** (Ctrl+Shift+K on Windows/Linux), "Search Snark", opens search from anywhere.
-  - **On a web page:** it appears centered over the page, with the page dimmed.
-  - **In the sidebar** (or press **/**, or click 🔍 at the top right), and on pages extensions can't draw on (New Tab, `chrome://` pages, the Web Store): it opens as a small window centered over your browser window. Chrome can't move keyboard focus from the sidebar into a page.
+  - **On a web page:** it appears centered over the page, with the page dimmed, even when you press ⌘K from the sidebar. If Chrome keeps keyboard focus in the sidebar, click the search field to type.
+  - **On pages that block the overlay** (New Tab, `chrome://` pages, the Web Store, and some websites), it opens as a small window. The sidebar’s **/** key and search button also open the window directly.
   - **While it's ⌘K, websites don't get ⌘K**, including Slack's quick switcher, Google Docs' insert link, and GitHub, Notion and Linear search. To change it, use `chrome://extensions/shortcuts`. If you installed Snark before 1.4.1, Chrome may still have it on ⌘⇧K; set it there.
 - Type to find any pin, folder, space, favorite, open tab, archived item or closed tab. Every word has to match somewhere: in the title, the folder path (`lisbon flights`), the URL or a note. Small typos are fine (`sprnt` finds Sprint board).
 - **↵** opens the result **and shows it in the sidebar** (opening the sidebar if it's closed): it switches to the result's space, expands its folders, scrolls to it and highlights it for a moment. **⌘↵** (Ctrl+↵) only shows it in the sidebar. **↑/↓** move, and **Esc** clears what you typed, then closes. Clicking outside, or pressing the shortcut again, also closes it.

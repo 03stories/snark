@@ -560,10 +560,10 @@ chrome.runtime.onMessage.addListener((msg) => {
 // When you pick a result there, it opens it and the sidebar shows where it lives: its space,
 // folders expanded, scrolled to, glowing for a moment.
 
-/** ⌘K, / and 🔍 in the sidebar. A window, because Chrome can't hand keyboard focus from here to a page. */
-function openSearch() {
+/** The sidebar's slash key and search button open the search window directly. */
+function openSearch({ inPage = false } = {}) {
   closeMenu();
-  chrome.runtime.sendMessage({ target: 'sw', type: 'open-search', windowId, inPage: false }).catch(() => {});
+  chrome.runtime.sendMessage({ target: 'sw', type: 'open-search', windowId, inPage }).catch(() => {});
 }
 
 // After a pick, the row it landed on glows briefly. Kept here (not on the DOM) because the
@@ -1335,7 +1335,7 @@ document.addEventListener('keydown', (e) => {
   // ⌘K / Ctrl+K anywhere in the sidebar toggles search; "/" opens it when you're not typing somewhere.
   if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
     e.preventDefault();
-    if (!editing) openSearch();
+    if (!editing) openSearch({ inPage: true });
     return;
   }
   if (e.key === '/' && !e.metaKey && !e.ctrlKey && !editing && !e.target.closest?.('input, textarea, select')) {
@@ -1558,12 +1558,6 @@ $('#version').textContent = `v${chrome.runtime.getManifest().version}`;
 function connectPanel() {
   const port = chrome.runtime.connect({ name: 'snark-panel' });
   port.postMessage({ type: 'hello', windowId });
-  // So the Search Snark shortcut knows whether you pressed it here or on the page.
-  const tellFocus = (e) => { try { port.postMessage({ type: 'focus', focused: e ? e.type === 'focus' : document.hasFocus() }); } catch {} };
-  tellFocus(null);
-  window.addEventListener('focus', tellFocus);
-  window.addEventListener('blur', tellFocus);
-  port.onDisconnect.addListener(() => { window.removeEventListener('focus', tellFocus); window.removeEventListener('blur', tellFocus); });
   const ping = setInterval(() => { try { port.postMessage({ type: 'ping' }); } catch {} }, 20000);
   port.onMessage.addListener((msg) => {
     if (msg?.type === 'close') window.close();

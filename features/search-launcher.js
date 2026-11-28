@@ -1,11 +1,9 @@
 // Opens Search Snark centered over the browser, and routes picked results to the sidebar.
 //
-// - From the "Search Snark" shortcut (⌘K on Mac) on a normal web page: an iframe with search/search.html is
-//   dropped over the page (centered, page dimmed). The shortcut grants activeTab, so this needs
-//   no extra permissions. It's removed again when you pick something or press Esc.
-// - Where that's not possible (New Tab, chrome:// pages, the Web Store, pages that block it) and
-//   when you press it in the sidebar (Chrome won't move keyboard focus from the sidebar into a page):
-//   a small popup window centered over the browser window.
+// - The "Search Snark" shortcut (⌘K on Mac) tries a centered overlay on the active tab. The
+//   shortcut grants activeTab, so this needs no extra permissions.
+// - If the overlay is blocked (New Tab, chrome:// pages, the Web Store, some sites), or the
+//   sidebar's search button or slash key is used, search opens in a small popup window.
 //
 // Each launch gets a one-time token; search.html shows nothing unless its token checks out, so
 // other sites can't embed it.
