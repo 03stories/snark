@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.4
+
+- ⌘K opens search over the current page even from the sidebar, and opens a separate window when the page blocks the overlay.
+
 ## 1.4.3
 
 - When you browse away from a saved tab’s pinned URL, its row shows the saved pin followed by the current page. Click the saved pin to go back.
