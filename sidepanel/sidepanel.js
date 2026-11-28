@@ -3,6 +3,7 @@ import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
+import { loadExpandedFolders, saveExpandedFolders } from './folder-state.js';
 import * as F from '../core/favorites.js';
 import * as FI from '../core/favicons.js';
 import * as B from '../core/backup.js';
@@ -55,15 +56,11 @@ const lastActive = new Map(); // space key -> last active tab id
 
 // ---------------------------------------------------------------- per-viewer UI state
 const ui = { expandedFolders: new Set(), view: 'spaces' };
-const folderStateKey = () => `expandedFolders:${windowId}`;
 const folderKey = (id, archived) => archived ? `archive:${id}` : id;
 
-function saveExpandedFolders() {
-  chrome.storage.session.set({ [folderStateKey()]: [...ui.expandedFolders] }).catch(() => {});
-}
 function toggleFolder(key) {
   if (!ui.expandedFolders.delete(key)) ui.expandedFolders.add(key);
-  saveExpandedFolders();
+  saveExpandedFolders(windowId, ui.expandedFolders);
   render();
 }
 
@@ -595,7 +592,7 @@ function revealNode(id, { reason = 'reveal' } = {}) {
   for (let a = T.byId(tree, n.parent); a && a.parent != null; a = T.byId(tree, a.parent)) {
     ui.expandedFolders.add(folderKey(a.id, archived));
   }
-  saveExpandedFolders();
+  saveExpandedFolders(windowId, ui.expandedFolders);
   if (archived) {
     setFlash(n.type === 'pin' ? 'apin' : 'afolder', id);
     setView('archive');
@@ -992,7 +989,7 @@ function menuFor(row) {
       '-',
       { label: 'New folder inside', run: async () => {
         ui.expandedFolders.add(id);
-        saveExpandedFolders();
+        saveExpandedFolders(windowId, ui.expandedFolders);
         await renameNewNode(await T.newFolder(id));
       } },
       { label: 'Rename…', run: () => renameRow(row) },
@@ -1564,9 +1561,7 @@ function connectPanel() {
 chrome.windows.getCurrent().then(async (w) => {
   windowId = w.id;
   connectPanel();
-  const key = folderStateKey();
-  const session = await chrome.storage.session.get(key).catch(() => ({}));
-  ui.expandedFolders = new Set(session[key] ?? []);
+  ui.expandedFolders = await loadExpandedFolders(windowId);
   await F.seedFavorites();
   await render();
   markReady();
