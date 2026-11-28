@@ -5,10 +5,14 @@
   "type": "module",
   "scripts": {
     "test": "node --test tests/*.test.js",
+    "test:browser": "node --test --test-concurrency=1 tests/browser/*.test.js",
     "package": "node tools/package.mjs",
     "icons": "python3 tools/make-icons.py"
   },
   "repository": "github:03stories/snark",
   "homepage": "https://github.com/03stories/snark",
-  "bugs": "https://github.com/03stories/snark/issues"
+  "bugs": "https://github.com/03stories/snark/issues",
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
 }

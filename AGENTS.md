@@ -17,6 +17,8 @@ Snark is a Manifest V3 Chrome extension for spaces, pinned tabs, nested folders,
 
 - Load the repository root via **Load unpacked** in `chrome://extensions` with Developer mode on. Use a separate Chrome profile for `Snark (dev)` to avoid sharing tab groups and shortcuts with the store install. After editing, reload the extension and reopen the sidebar.
 - Run `npm test` with Node 20 or newer. CI uses Node 22 and checks JavaScript syntax with `node --check`. The unit tests use Node’s built-in test runner and require no dependency install.
+- Add regression coverage for new or changed user-facing requirements and update [docs/testing.md](docs/testing.md). Use unit tests for data rules and the unpacked Chromium suite for user flows. For behavior tied to Chrome’s native UI or permissions, record a reproducible manual check with its expected result.
+- Run the browser suite with `npm ci`, `npx playwright install chromium`, and `npm run test:browser`. CI runs both suites before packaging a release.
 - Run `npm run package` for changes that affect shipped files or references. It validates the runtime files and writes `dist/snark-<version>/` and `dist/snark-<version>.zip`. The packaged manifest drops the dev name suffix and the stable unpacked `key`. Keep `dist/` out of commits.
 - Smoke-test changes involving Chrome APIs, shortcuts, or UI in the unpacked extension. Use the dev profile for backup import tests. Import replaces saved Snark data, so export first if the profile contains anything you want to keep.
 

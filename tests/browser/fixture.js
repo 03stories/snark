@@ -1,0 +1,60 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+
+const extension = fileURLToPath(new URL('../../', import.meta.url));
+export const site = 'http://127.0.0.1:8173';
+
+export async function openSnark(t) {
+  const profile = await mkdtemp(join(tmpdir(), 'snark-browser-'));
+  let context;
+  t.after(async () => {
+    try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
+  });
+  context = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium',
+    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    viewport: { width: 420, height: 800 },
+  });
+  context.setDefaultTimeout(8000);
+  await context.route(`${site}/**`, (route) => {
+    const title = new URL(route.request().url()).pathname.slice(1);
+    return route.fulfill({ contentType: 'text/html', body: `<!doctype html><title>${title}</title><h1>Local test page</h1>` });
+  });
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const origin = `chrome-extension://${new URL(worker.url()).host}`;
+  const panel = context.pages()[0] ?? await context.newPage();
+  await panel.goto(`${origin}/sidepanel/sidepanel.html`);
+  await panel.locator('#bar [data-act="new-space"]').waitFor();
+  return { context, panel, origin };
+}
+
+export const space = (id, title, color = 'blue') => ({ id, title, type: 'folder', parent: null, color });
+export const folder = (id, parent, title = id) => ({ id, title, type: 'folder', parent });
+export const pin = (id, parent, title = id, path = id) => ({ id, title, type: 'pin', parent, url: `${site}/${path}` });
+export const row = (panel, id) => panel.locator(`.row[data-id="${id}"]`);
+
+export async function seed(panel, tree) {
+  await panel.evaluate((tree) => chrome.storage.local.set({ tree }), tree);
+}
+
+export async function menu(panel, target, label) {
+  await target.click({ button: 'right' });
+  await panel.locator('#menu').getByRole('button', { name: label, exact: true }).click();
+}
+
+export async function rename(panel, title) {
+  const input = panel.locator('input.rename');
+  await input.fill(title);
+  await input.press('Enter');
+}
+
+export async function pollTree(panel, id, fields) {
+  await panel.waitForFunction(async ({ id, fields }) => {
+    const { tree } = await chrome.storage.local.get('tree');
+    const node = tree?.find((item) => item.id === id);
+    return node && Object.entries(fields).every(([field, value]) => node[field] === value);
+  }, { id, fields });
+}

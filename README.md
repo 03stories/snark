@@ -156,6 +156,8 @@ npm run package    # dist/snark-<version>.zip for the Chrome Web Store (strips "
 npm run icons      # regenerate icons/ from tools/make-icons.py (Pillow + numpy)
 ```
 
+Run `npm ci`, `npx playwright install chromium`, and `npm run test:browser` for the unpacked browser suite. See [the test guide](docs/testing.md) for product coverage and the native Chrome release checks.
+
 ```
 background.js          service worker: opens the sidebar from the toolbar, loads feature modules
 features/registry.js   feature list + settings (drives the ⚙ reveal)
