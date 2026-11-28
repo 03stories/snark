@@ -54,6 +54,26 @@ test('createSpace builds nested folders and pins', async () => {
   assert.equal(r.stats.pins, 2);
 });
 
+test('agent-created spaces pick unused colors, including within one command', async () => {
+  const groups = T.SPACE_COLORS.slice(2).map((color) => ({ title: color, color }));
+  await applyCommand({ ops: [
+    { op: 'createSpace', title: 'First' },
+    { op: 'addItems', space: 'Second', createSpace: true, items: [] },
+  ] }, { groups });
+
+  assert.deepEqual(new Set([root('First').color, root('Second').color]), new Set(['grey', 'blue']));
+});
+
+test('a space can use a color freed by a Chrome group earlier in the same command', async () => {
+  const groups = T.SPACE_COLORS.filter((color) => color !== 'orange').map((color) => ({ title: color, color }));
+  await applyCommand({ ops: [
+    { op: 'updateSpace', space: 'yellow', title: 'Renamed', color: 'orange' },
+    { op: 'createSpace', title: 'New' },
+  ] }, { groups });
+
+  assert.equal(root('New').color, 'yellow');
+});
+
 test('re-sending with ifExists=merge skips duplicate pins', async () => {
   await applyCommand(research);
   const again = structuredClone(research);

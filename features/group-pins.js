@@ -59,16 +59,6 @@ export function init() {
     if (info.menuItemId === MENU_ID) pinWithFeedback(tab);
   });
 
-  chrome.commands.onCommand.addListener((command, tab) => {
-    if (command === 'pin-tab') pinWithFeedback(tab);
-    if (command === 'next-space' || command === 'prev-space') {
-      chrome.sidePanel.open({ windowId: tab.windowId }).catch(() => {});
-      chrome.runtime
-        .sendMessage({ type: 'space-step', windowId: tab.windowId, dir: command === 'next-space' ? 1 : -1 })
-        .catch(() => {});
-    }
-  });
-
   // Remember which space each window is "in": the sidebar sets it when you swipe,
   // and activating a grouped tab anywhere (tab strip, ⌘-click…) updates it too.
   chrome.tabs.onActivated.addListener(async ({ tabId, windowId }) => {

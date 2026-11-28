@@ -547,14 +547,6 @@ chrome.tabs.onActivated.addListener(async ({ tabId, windowId: w }) => {
   if (s.key !== current) goToSpace(s.key, 'tab');
 });
 
-chrome.runtime.onMessage.addListener((msg) => {
-  if (msg?.type !== 'space-step' || msg.windowId !== windowId || !state?.pages.length) return;
-  setView('spaces');
-  const n = state.pages.length;
-  const idx = (Math.max(0, spaceIndex(current)) + msg.dir + n) % n;
-  goToSpace(state.pages[idx].key, 'user');
-});
-
 // ---------------------------------------------------------------- search results
 // Search Snark itself is search/search.html, centered over the browser (see features/search-launcher.js).
 // When you pick a result there, it opens it and the sidebar shows where it lives: its space,
@@ -946,7 +938,7 @@ async function renameNewNode(id) {
 }
 
 async function createSpace() {
-  const id = await T.newFolder(null, 'New space');
+  const id = await T.newFolder(null, 'New space', windowId);
   await render();
   current = id;
   await saveActiveSpace(id);
@@ -1075,7 +1067,7 @@ function menuFor(row) {
       '-',
       pinTarget
         ? { label: `Pin to ${pinTarget.title || 'this space'}`, run: async () => T.pinTabAt(t, await rootIdFor(pinTarget.key), null, opts()) }
-        : { label: 'Pin to a new space', run: async () => T.pinTabAt(t, await T.ensureRoot('Pinned'), null, opts()) },
+        : { label: 'Pin to a new space', run: async () => T.pinTabAt(t, await T.ensureRoot('Pinned', undefined, windowId), null, opts()) },
       ...state.spaces
         .filter((s) => s !== own)
         .map((s) => ({ label: `Move to ${s.title || 'Unnamed group'}`, run: () => joinSpace(t.id, s.key) })),

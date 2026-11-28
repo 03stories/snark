@@ -54,7 +54,7 @@ export const FEATURES = [
   {
     id: 'copyUrl',
     name: 'Copy URL',
-    description: '⌘⇧C copies the current tab URL with a little toast. Assign a key to “Copy as Markdown link” in shortcuts.',
+    description: '⌘⇧C copies the current tab URL with a little toast.',
     default: true,
     settings: [
       { key: 'showToast', label: 'Show on-page toast', default: true },

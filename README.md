@@ -53,7 +53,7 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 
 ### Spaces
 - **Each space is one Chrome tab group with the same name, shown as its own page.**
-  - Swipe sideways with two fingers, click an icon in the bottom bar, or use the *next/previous space* shortcuts to switch.
+  - Swipe sideways with two fingers or click an icon in the bottom bar to switch spaces.
   - Each space gets its own **gradient theme**, and the colors blend as you swipe.
   - Chrome groups you haven't pinned anything into still appear as spaces.
 - **Switching spaces:**
@@ -140,8 +140,11 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 
 ## Copy URL
 - **⌘⇧C** copies the current tab's URL and shows a toast.
-- **Copy as Markdown link** has no default shortcut, because Chrome rejects Ctrl+Alt combinations. Assign one at `chrome://extensions/shortcuts`; ⌘⇧L is one option.
 - Optional setting: strip tracking parameters (`utm_*`, `fbclid`, …) from copied URLs.
+
+## Duplicate tab
+
+Open `chrome://extensions/shortcuts` and assign **⌘D** to Snark’s **Duplicate current tab** command. Chrome uses ⌘D for bookmarking by default, so assign it manually to use it for duplicating.
 
 ## Development
 

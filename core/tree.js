@@ -24,6 +24,20 @@ export const isArchived = (nodes, id) => rootOf(nodes, id)?.id === ARCHIVE_ID &&
 
 // ---------------------------------------------------------------- pure helpers
 
+export const SPACE_COLORS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange'];
+
+export function randomSpaceColor(nodes, groups) {
+  const used = new Set(groups.map((group) => group.color));
+  const unmatchedTitles = new Set(groups.map((group) => group.title));
+  // The sidebar shows the live group color for the first saved space with that title.
+  for (const root of spaceRoots(nodes)) {
+    if (!unmatchedTitles.delete(root.title)) used.add(root.color ?? 'grey');
+  }
+  const unused = SPACE_COLORS.filter((color) => !used.has(color));
+  const choices = unused.length ? unused : SPACE_COLORS;
+  return choices[Math.floor(Math.random() * choices.length)];
+}
+
 export const byId = (nodes, id) => nodes.find((n) => n.id === id);
 export const childrenOf = (nodes, parent) => nodes.filter((n) => n.parent === parent);
 
@@ -261,12 +275,13 @@ export async function orderSpace(rootId, windowId) {
   }
 }
 
-export async function ensureRoot(title, color = 'grey') {
+export async function ensureRoot(title, color, windowId) {
   let id;
-  await mutate((t) => {
+  await mutate(async (t) => {
     const r = t.find((n) => isSpaceRoot(n) && n.title === title);
     if (r) { id = r.id; return t; }
-    const node = { id: uid(), type: 'folder', parent: null, title, color };
+    const groups = color == null ? await chrome.tabGroups.query({ windowId }) : [];
+    const node = { id: uid(), type: 'folder', parent: null, title, color: color ?? randomSpaceColor(t, groups) };
     id = node.id;
     return [...t, node];
   });
@@ -359,7 +374,7 @@ export async function pinTab(tab, opts) {
     rootId = await ensureRoot(title, g.color);
   } else {
     const firstRoot = spaceRoots(await getTree())[0];
-    rootId = firstRoot?.id ?? (await ensureRoot('Pinned', 'grey'));
+    rootId = firstRoot?.id ?? (await ensureRoot('Pinned', undefined, tab.windowId));
   }
   return pinTabAt(tab, rootId, null, opts);
 }
@@ -417,10 +432,12 @@ export async function clearArchiveMarks(id) {
   await mutate((t) => t.map((n) => (n.id === id ? unmark(n) : n)));
 }
 
-export async function newFolder(parentId, title = 'New folder') {
+export async function newFolder(parentId, title = 'New folder', windowId) {
   const node = { id: uid(), type: 'folder', parent: parentId, title };
-  if (parentId == null) node.color = 'grey';
-  await mutate((t) => [...t, node]);
+  await mutate(async (t) => {
+    if (parentId == null) node.color = randomSpaceColor(t, await chrome.tabGroups.query({ windowId }));
+    return [...t, node];
+  });
   return node.id;
 }
 
