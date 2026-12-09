@@ -154,7 +154,7 @@ test('search opens a typed address or Google by default and arrows still open ma
   await result.search.press('ArrowDown');
   assert.match(await result.popup.getByRole('option', { selected: true }).innerText(), /Travel & weather/);
   await submit(result, site + '/saved');
-  await panel.locator('.row.found[data-id="ref"]').waitFor();
+  assert.deepEqual(await panel.evaluate(async () => (await chrome.storage.local.get('recentPicks')).recentPicks), ['pin:ref']);
 });
 
 test('backup export round-trips the saved tree and importing needs explicit confirmation', async (t) => {
