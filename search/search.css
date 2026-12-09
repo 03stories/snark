@@ -2,8 +2,9 @@
    frame  — a transparent full-page iframe over the tab you're on: dimmed backdrop, box centered
    window — a small popup window centered over the browser window: the box fills it */
 
-/* An iframe is only see-through when its color-scheme matches the page's, so don't declare one. */
-html:root { color-scheme: normal; }
+/* Match the iframe element and opt out of forced darkening so Chrome keeps the canvas transparent. */
+html:root { color-scheme: only light dark; }
+html[data-mode="window"] { color-scheme: normal; }
 html, body { height: 100%; margin: 0; }
 body { background: transparent; overflow: hidden; }
 html:not([data-mode]) body { visibility: hidden; } /* until the launcher vouches for this page */

@@ -83,4 +83,32 @@ test('marks highlight the matched title text', () => {
 
 test('empty query returns nothing', () => {
   assert.deepEqual(S.search(entries, '   '), []);
+  assert.equal(S.webResult('   '), null);
+});
+
+test('web result opens typed HTTP(S) URLs, bare domains, and local addresses', () => {
+  for (const [input, url] of [
+    ['  https://github.com/03stories/snark?q=one#readme  ', 'https://github.com/03stories/snark?q=one#readme'],
+    ['www.example.com/docs', 'https://www.example.com/docs'],
+    ['münchen.de', 'https://xn--mnchen-3ya.de/'],
+    ['http://localhost:3000/', 'http://localhost:3000/'],
+    ['127.0.0.1:3000', 'https://127.0.0.1:3000/'],
+    ['[::1]:3000', 'https://[::1]:3000/'],
+  ]) {
+    assert.equal(S.webResult(input).url, url, input);
+  }
+});
+
+test('web result sends plain text, malformed URLs, and non-web schemes to Google as text', () => {
+  for (const input of ['local news & weather', 'releases 1.4.4', '1.4.4', 'javascript:alert(1)',
+    'file:///tmp/test', 'https:///example.com', 'https://example.com:xyz', 'a@example.com']) {
+    const url = new URL(S.webResult(input).url);
+    assert.equal(url.origin + url.pathname, 'https://www.google.com/search', input);
+    assert.equal(url.searchParams.get('q'), input);
+  }
+});
+
+test('a full typed address also finds saved matches', () => {
+  assert.ok(ids('https://github.com/03stories/snark').includes('pin:gh'));
+  assert.ok(ids('www.lhb.test/credits-deductions').includes('pin:irs'));
 });

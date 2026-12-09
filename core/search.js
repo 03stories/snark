@@ -11,6 +11,34 @@ const fold = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀
 const urlText = (u) => fold(u).replace(/^[a-z][\w+.-]*:\/\/(www\.)?/, '');
 const isWordChar = (c) => /[\p{L}\p{N}]/u.test(c ?? '');
 
+/** The default action for a nonempty query. Only HTTP(S) addresses can be opened directly. */
+export function webResult(query) {
+  const text = query.trim();
+  if (!text) return null;
+  const url = typedUrl(text);
+  if (url) return { kind: 'web', title: 'Open ' + text, url: url.href };
+
+  const search = new URL('https://www.google.com/search');
+  search.searchParams.set('q', text);
+  return { kind: 'web', title: 'Search Google for “' + text + '”', url: search.href };
+}
+
+function typedUrl(text) {
+  if (/[\s\p{Cc}\\]/u.test(text)) return null;
+  const explicit = /^https?:\/\//i.test(text);
+  const address = explicit ? text : 'https://' + text;
+  const authority = address.match(/^https?:\/\/([^/?#]+)/i)?.[1];
+  if (!authority || (!explicit && authority.includes('@'))) return null;
+  let url;
+  try { url = new URL(address); } catch { return null; }
+  if (explicit) return url;
+
+  const host = url.hostname.replace(/\.$/, '');
+  const isDomain = /^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+(?:[a-z]+|xn--[a-z\d-]+)$/i.test(host);
+  const isIPv4 = /^(?:\d{1,3}\.){3}\d{1,3}(?::\d+)?$/.test(authority);
+  return isDomain || isIPv4 || host === 'localhost' || host.startsWith('[') ? url : null;
+}
+
 /** Ancestor folder titles of a node, from its space (or the Archive) down. */
 function pathOf(tree, id, spaceLabel) {
   const out = [];
@@ -119,7 +147,10 @@ function scoreEntry(e, tokens, { currentSpace } = {}) {
     }
     if (best < 45) {
       if (host.startsWith(tok) || wordStart(host, tok) !== -1) best = Math.max(best, 45);
-      else if (u.includes(tok)) best = Math.max(best, 25);
+      else {
+        const address = urlText(tok).replace(/^www\./, '');
+        if (u.includes(tok) || (address && u.includes(address))) best = Math.max(best, 25);
+      }
     }
     if (best < 40) {
       if (wordStart(p, tok) !== -1) best = Math.max(best, 40);
