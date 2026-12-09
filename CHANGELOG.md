@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Type a web address or a Google query in Search Snark and press Enter to open it in a new tab. Press ↓ to choose a matching saved tab or other Snark result.
+- Search Snark now keeps the page visible behind the in-page overlay when Chrome forces dark mode.
 - Folders start collapsed when Snark starts. They stay open when you reopen the sidebar during the same Chrome session.
 
 ## 1.4.4

@@ -33,7 +33,7 @@ async function putSession(token, s) {
 // ---------------------------------------------------------------- in-page overlay
 // These two run inside the web page (isolated world), via chrome.scripting.
 
-function mountOverlay(src) {
+export function mountOverlay(src) {
   const ID = '__snark_search__';
   const old = document.getElementById(ID);
   if (old) { old.remove(); return 'closed'; } // the shortcut again closes it
@@ -46,7 +46,7 @@ function mountOverlay(src) {
   f.style.cssText = [
     'position:fixed', 'inset:0', 'width:100vw', 'height:100vh', 'max-width:none', 'max-height:none',
     'margin:0', 'padding:0', 'border:0', 'display:block', 'visibility:visible', 'opacity:1',
-    'z-index:2147483647', 'background:transparent', 'color-scheme:normal', 'transform:none', 'filter:none',
+    'z-index:2147483647', 'background:transparent', 'color-scheme:only light dark', 'transform:none', 'filter:none',
   ].map((d) => `${d} !important`).join(';');
   const prevFocus = document.activeElement;
   const done = () => {

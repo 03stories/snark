@@ -16,7 +16,7 @@ To show and organize your tabs, Snark reads the **titles, URLs and icons of your
 after you press their shortcut, and never read the page:
 - the **"Copied URL" toast**, a small label that disappears after a moment;
 - the **Search Snark box** (⌘K / Ctrl+Shift+K), shown over the page in a frame that belongs to the
-  extension. It searches only Snark's own data, and is removed when you close it or pick a result. The
+  extension. It filters Snark's own data on your device and is removed when you close it or pick a result. The
   page can't see what you type or what it shows.
 
 ## What Snark stores, and where
@@ -31,6 +31,9 @@ Chrome may sync your **settings** (not your pins) across your signed-in Chrome b
 if you use it.
 
 ## Optional features that involve something outside the extension
+- **Web results in Search Snark.** Selecting the Google result opens a tab with your query sent to
+  Google. Selecting a typed web address opens that site in a tab. Snark does not send queries as you
+  type or save web actions in its recent picks.
 - **Site icons.** For pages you've opened, Snark shows the site's own icon, which your browser loads from
   that site, just as the page itself does. No other data is sent.
 - **Google favicon lookup (off by default).** If you turn on "Fill in icons for sites you haven't opened

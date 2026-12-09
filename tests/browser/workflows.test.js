@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { openSnark, site, space, folder, pin, row, seed } from './fixture.js';
+import { mountOverlay } from '../../features/search-launcher.js';
 
 test('Today Clear preserves the active tab and puts closed tabs in the global Archive', async (t) => {
   const { context, panel } = await openSnark(t);
@@ -67,6 +69,92 @@ test('search highlights a nested pin and requires a one-time ticket', async (t) 
   }));
   assert.deepEqual(reply, { ok: false });
   assert.equal(await invalid.locator('.pal-input').count(), 0);
+});
+
+test('the search overlay dims the underlying page in Chromium forced dark mode', async (t) => {
+  const { context, panel, origin } = await openSnark(t);
+  const page = await context.newPage();
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  const cdp = await context.newCDPSession(page);
+  await cdp.send('Emulation.setAutoDarkModeOverride', { enabled: true });
+  await page.goto(site + '/Overlay');
+  await page.evaluate(() => {
+    document.documentElement.style.colorScheme = 'only light';
+    document.body.style.backgroundColor = 'rgb(217, 45, 20)';
+  });
+
+  // Exercise the real mount function and search frame. Headless Chrome does not grant
+  // activeTab for a synthetic shortcut, so supply the frame with a one-time ticket.
+  const token = randomUUID();
+  await panel.evaluate(async (token) => {
+    const { id: windowId } = await chrome.windows.getCurrent();
+    await chrome.storage.session.set({
+      searchSessions: { [token]: { windowId, mode: 'frame', at: Date.now() } },
+    });
+  }, token);
+  await page.evaluate(mountOverlay, origin + '/search/search.html?t=' + token);
+  const search = page.frameLocator('#__snark_search__').getByRole('combobox');
+  await search.waitFor();
+
+  const screenshot = await page.screenshot({ clip: { x: 10, y: 10, width: 1, height: 1 } });
+  const [red, green, blue] = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + base64;
+    await image.decode();
+    const canvas = document.createElement('canvas').getContext('2d');
+    canvas.drawImage(image, 0, 0);
+    return [...canvas.getImageData(0, 0, 1, 1).data];
+  }, screenshot.toString('base64'));
+  assert.ok(red > 140 && red < 170 && green < 55 && blue < 40,
+    `Expected the dimmed red page behind the overlay, got rgb(${red}, ${green}, ${blue})`);
+
+  await search.press('Escape');
+  await page.locator('#__snark_search__').waitFor({ state: 'detached' });
+});
+
+test('search opens a typed address or Google by default and arrows still open matching pins', async (t) => {
+  const { context, panel, origin } = await openSnark(t);
+  await seed(panel, [space('work', 'Work'), pin('ref', 'work', 'Travel & weather', 'saved')]);
+  const windowId = await panel.evaluate(async () => (await chrome.windows.getCurrent()).id);
+  await context.route(/https:\/\/(example\.test\/docs|www\.google\.com\/search)/, (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Web result</title>' }));
+
+  async function searchFor(query) {
+    await panel.bringToFront();
+    const popupEvent = context.waitForEvent('page', {
+      predicate: (page) => page.url().startsWith(origin + '/search/search.html?'),
+    });
+    await panel.locator('.page-head [data-act="search"]').click();
+    const popup = await popupEvent;
+    const search = popup.getByRole('combobox');
+    await search.fill(query);
+    return { popup, search };
+  }
+
+  async function submit({ popup, search }, url) {
+    await search.press('Enter').catch((error) => {
+      if (!popup.isClosed()) throw error;
+    });
+    await panel.waitForFunction(async ({ windowId, url }) =>
+      (await chrome.tabs.query({ windowId })).some((tab) => tab.url === url), { windowId, url });
+    if (!popup.isClosed()) await popup.waitForEvent('close');
+  }
+
+  let result = await searchFor('example.test/docs');
+  assert.match(await result.popup.getByRole('option', { selected: true }).innerText(), /Open example\.test\/docs/);
+  await submit(result, 'https://example.test/docs');
+
+  result = await searchFor('travel & weather');
+  assert.match(await result.popup.getByRole('option', { selected: true }).innerText(), /Search Google/);
+  await result.popup.getByRole('option').filter({ hasText: 'Travel & weather', hasNotText: 'Search Google' }).waitFor();
+  await submit(result, 'https://www.google.com/search?q=travel+%26+weather');
+  assert.deepEqual(await panel.evaluate(async () => (await chrome.storage.local.get('recentPicks')).recentPicks ?? []), []);
+
+  result = await searchFor('travel & weather');
+  await result.search.press('ArrowDown');
+  assert.match(await result.popup.getByRole('option', { selected: true }).innerText(), /Travel & weather/);
+  await submit(result, site + '/saved');
+  assert.deepEqual(await panel.evaluate(async () => (await chrome.storage.local.get('recentPicks')).recentPicks), ['pin:ref']);
 });
 
 test('backup export round-trips the saved tree and importing needs explicit confirmation', async (t) => {

@@ -45,6 +45,7 @@ async function main() {
         return `<span class="pal-initial" style="background:${COLORS[e.color] ?? COLORS.grey}">${esc(letter)}</span>`;
       }
       case 'folder': return e.archived ? ARCHIVE : FOLDER;
+      case 'web': return '<span class="pal-glyph" aria-hidden="true">↗</span>';
       case 'action': return e.id === 'settings' ? GEAR : e.id === 'archive' ? ARCHIVE : '<span class="pal-glyph">›</span>';
       case 'tab': return img(e.url, data.tabsById.get(e.id));
       case 'pin': return img(e.url, data.tabsById.get(data.links[e.id]));
@@ -67,6 +68,10 @@ async function main() {
   }
 
   function pick(e, { reveal }) {
+    if (e.kind === 'web') {
+      return chrome.tabs.create({ windowId, url: e.url })
+        .then(() => chrome.windows.update(windowId, { focused: true }));
+    }
     if (e.kind === 'action' && e.id === 'shortcuts') return chrome.tabs.create({ url: 'chrome://extensions/shortcuts' });
     // A restored closed tab doesn't need the sidebar; everything else is shown there.
     const showInSidebar = e.kind !== 'closed' || reveal;
