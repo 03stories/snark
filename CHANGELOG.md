@@ -1,16 +1,13 @@
 # Changelog
 
-## Unreleased
-
-- Type a web address or a Google query in Search Snark and press Enter to open it in a new tab. Press ↓ to choose a matching saved tab or other Snark result.
-- Search Snark now keeps the page visible behind the in-page overlay when Chrome forces dark mode.
-- Folders start collapsed when Snark starts. They stay open when you reopen the sidebar during the same Chrome session.
-
 ## 1.4.4
 
+- Type a web address or a Google query in Search Snark and press Enter to open it in a new tab. Press ↓ to choose a matching saved tab or other Snark result.
+- Folders start collapsed when Snark starts. They stay open when you reopen the sidebar during the same Chrome session.
 - Assign ⌘D to **Duplicate current tab** in Chrome’s extension shortcuts to duplicate the focused tab.
 - New spaces automatically get a random unused color. When all nine colors are in use, Snark randomly reuses one.
 - Removed keyboard shortcuts for copying a tab URL as Markdown, switching spaces, and pinning the current tab. You can still switch spaces and pin tabs from the sidebar.
+- Search Snark keeps the page visible behind the in-page overlay when Chrome forces dark mode.
 
 ## 1.4.3
 
