@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, site, space, folder, pin, row, seed, menu, rename, pollTree } from './fixture.js';
+import { openSnark, reloadPanel, site, space, folder, pin, row, seed, menu, rename, pollTree } from './fixture.js';
 
 test('spaces adopt Chrome groups, assign unused colors, and drive tab activation', async (t) => {
   const { panel } = await openSnark(t);
@@ -36,7 +36,7 @@ test('nested folders start collapsed, keep expansion on reload, and keep content
   await menu(panel, row(panel, 'outer'), 'New folder inside');
   await rename(panel, 'Nested folder');
   await panel.locator('.folder.collapsed').filter({ hasText: 'Nested folder' }).waitFor();
-  await panel.reload();
+  await reloadPanel(panel);
   await row(panel, 'pin').waitFor();
   await menu(panel, row(panel, 'outer'), 'Delete folder (keeps its contents)');
   await pollTree(panel, 'pin', { parent: 'work' });
@@ -92,7 +92,7 @@ test('favorites open a Chrome-pinned tab and keep the saved favorite when that t
   await panel.waitForFunction(async (url) => (await chrome.tabs.query({ pinned: true })).some((tab) => tab.url === url), site + '/ref');
   await menu(panel, favorite, 'Close tab (keep favorite)');
   await panel.waitForFunction(async (url) => !(await chrome.tabs.query({ pinned: true })).some((tab) => tab.url === url), site + '/ref');
-  assert.equal(await favorite.count(), 1);
+  await panel.locator('#favorites .fav.closed').waitFor();
   await menu(panel, favorite, 'Remove from Favorites');
   await favorite.waitFor({ state: 'detached' });
 });

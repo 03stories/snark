@@ -12,38 +12,20 @@
 //   or the build fails.
 // No dependencies: the zip is written with Node's zlib.
 
+import { runtimeFiles } from './runtime-files.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const INCLUDE_DIRS = ['core', 'features', 'sidepanel', 'offscreen', 'search', 'ui', 'icons'];
-const INCLUDE_FILES = ['manifest.json', 'background.js', 'LICENSE'];
-const EXCLUDE = [/(^|\/)\./, /^features\/_template\.js$/, /\.test\.js$/];
-
 const fail = (msg) => { console.error(`✗ ${msg}`); process.exit(1); };
 const rel = (p) => path.relative(ROOT, p).split(path.sep).join('/');
 
-function walk(dir) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    const p = path.join(dir, e.name);
-    return e.isDirectory() ? walk(p) : [p];
-  });
-}
-
-// ---- collect files
-const files = new Map(); // relative path -> Buffer
-for (const f of INCLUDE_FILES) {
+const files = new Map();
+for (const f of runtimeFiles(ROOT)) {
   if (!fs.existsSync(path.join(ROOT, f))) fail(`missing ${f}`);
   files.set(f, fs.readFileSync(path.join(ROOT, f)));
-}
-for (const d of INCLUDE_DIRS) {
-  for (const p of walk(path.join(ROOT, d))) {
-    const r = rel(p);
-    if (EXCLUDE.some((re) => re.test(r))) continue;
-    files.set(r, fs.readFileSync(p));
-  }
 }
 
 // ---- manifest: strip key, and drop the " (dev)" the repo's copy carries

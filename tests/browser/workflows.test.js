@@ -108,7 +108,8 @@ test('the search overlay dims the underlying page in Chromium forced dark mode',
   assert.ok(red > 140 && red < 170 && green < 55 && blue < 40,
     `Expected the dimmed red page behind the overlay, got rgb(${red}, ${green}, ${blue})`);
 
-  await search.press('Escape');
+  await search.focus();
+  await page.keyboard.press('Escape');
   await page.locator('#__snark_search__').waitFor({ state: 'detached' });
 });
 

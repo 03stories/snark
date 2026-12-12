@@ -1,17 +1,22 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { randomUUID } from 'node:crypto';
 
-const extension = fileURLToPath(new URL('../../', import.meta.url));
+const extension = process.env.SNARK_EXTENSION || fileURLToPath(new URL('../../', import.meta.url));
 export const site = 'http://127.0.0.1:8173';
 
 export async function openSnark(t) {
   const profile = await mkdtemp(join(tmpdir(), 'snark-browser-'));
   let context;
   t.after(async () => {
-    try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
+    try {
+      if (context && process.env.SNARK_COVERAGE) await collectCoverage(context);
+    } finally {
+      try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
+    }
   });
   context = await chromium.launchPersistentContext(profile, {
     channel: 'chromium',
@@ -29,6 +34,30 @@ export async function openSnark(t) {
   await panel.goto(`${origin}/sidepanel/sidepanel.html`);
   await panel.locator('#bar [data-act="new-space"]').waitFor();
   return { context, panel, origin };
+}
+
+async function saveCoverage(target) {
+  const value = await target.evaluate(() => JSON.stringify(globalThis.__coverage__));
+  if (value) await writeFile(join(process.env.SNARK_COVERAGE, randomUUID() + '.json'), value);
+}
+
+// A reload destroys the current document. Wait for its counters before navigating.
+export async function reloadPanel(panel) {
+  if (process.env.SNARK_COVERAGE) await saveCoverage(panel);
+  await panel.reload();
+}
+
+async function collectCoverage(context) {
+  const targets = [...context.serviceWorkers(), ...context.pages().flatMap(p => p.frames())];
+  for (const target of targets) {
+    if (!target.url().startsWith('chrome-extension://')) continue;
+    try {
+      await saveCoverage(target);
+    } catch (error) {
+      // Search can dismiss its own frame between enumerating and reading it.
+      if (!target.isDetached?.() && !target.page?.().isClosed()) throw error;
+    }
+  }
 }
 
 export const space = (id, title, color = 'blue') => ({ id, title, type: 'folder', parent: null, color });
