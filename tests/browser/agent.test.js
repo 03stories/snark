@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, reloadPanel, seed, space } from './fixture.js';
+import { openSnark, reloadPanel, seed, space, pollChrome } from './fixture.js';
 
 async function settings(t) {
   const app = await openSnark(t);
@@ -22,9 +22,9 @@ test('settings save changes, hide archive retention and let users re-enable Spac
   const group = features.filter({ hasText: 'Spaces & pinned tabs' });
   assert.equal(await features.getByText('Empty the Archive after').count(), 0);
   await panel.getByLabel('Clear after').selectOption('168');
-  await panel.waitForFunction(async () => (await chrome.storage.sync.get('features')).features?.autoClear.after === '168');
+  await pollChrome(panel, async () => (await chrome.storage.sync.get('features')).features?.autoClear.after === '168');
   await panel.getByLabel('New tabs join').uncheck();
-  await panel.waitForFunction(async () => (await chrome.storage.sync.get('features')).features?.groupPins?.newTabsJoinSpace === false);
+  await pollChrome(panel, async () => (await chrome.storage.sync.get('features')).features?.groupPins?.newTabsJoinSpace === false);
   await group.locator('.switch').click();
   await panel.locator('#bar [data-act="gear"].on').click();
   assert.equal(await panel.locator('#settings').isVisible(), false);
@@ -43,8 +43,8 @@ test('settings save changes, hide archive retention and let users re-enable Spac
   await panel.locator('#off').waitFor();
   await panel.locator('#bar [data-act="gear"]').click();
   await panel.locator('[data-act="shortcuts"]').click();
-  await panel.waitForFunction(async () => (await chrome.tabs.query({})).some((tab) =>
-    tab.url === 'chrome://extensions/shortcuts'), null, { polling: 50 });
+  await pollChrome(panel, async () => (await chrome.tabs.query({})).some((tab) =>
+    tab.url === 'chrome://extensions/shortcuts'));
 });
 
 test('pasted backups can be cancelled or corrected, and a failed parse cannot replace saved data', async (t) => {
@@ -116,7 +116,7 @@ async function connect(panel) {
   });
   await panel.locator('[data-act="agent-choose"]').click();
   await panel.locator('#agent-status').filter({ hasText: 'Connected to “Snark data”' }).waitFor();
-  await panel.waitForFunction(async () => (await chrome.storage.local.get('agentFolder')).agentFolder?.name === 'Snark data');
+  await pollChrome(panel, async () => (await chrome.storage.local.get('agentFolder')).agentFolder?.name === 'Snark data');
 }
 
 test('agent picker cancellation, access errors, connection and disconnect update the panel', async (t) => {
@@ -137,7 +137,7 @@ test('agent picker cancellation, access errors, connection and disconnect update
   assert.ok(files.includes('AGENTS.md') && files.includes('inbox') && files.includes('commands.schema.json'));
   await panel.locator('[data-act="agent-disconnect"]').click();
   await panel.locator('#agent-status').filter({ hasText: 'Not connected' }).waitFor();
-  await panel.waitForFunction(async () => !(await chrome.storage.local.get('agentFolder')).agentFolder);
+  await pollChrome(panel, async () => !(await chrome.storage.local.get('agentFolder')).agentFolder);
   assert.equal(await panel.locator('[data-act="agent-disconnect"]').isVisible(), false);
 });
 

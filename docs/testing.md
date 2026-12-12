@@ -19,7 +19,12 @@ Open `coverage/full/index.html` and select a file to see uncovered source locati
 
 The [coverage runner](../tools/coverage.mjs) and [packager](../tools/package.mjs) share the [runtime file list](../tools/runtime-files.mjs). Istanbul starts every shipped JavaScript module at zero, including modules no test imports. It combines counters from Node, extension documents and the service worker. Each file must cover every line of executable code, statement, function and branch that Istanbul measures. The check compares counts before rounding. Tests, development tools, the feature template and static assets are outside that scope. Neither instrumentation nor reports enter the ZIP.
 
-When adding behavior, assert an observable result and include the failure or cancellation path when it matters. Use a disposable profile for browser flows. Use `reloadPanel(panel)` from the [fixture](../tests/browser/fixture.js) to save coverage before reloading. Browser collection reads live documents and workers at teardown. For self-closing UI, exercise the same action in a page that stays available for inspection, as in the [search tests](../tests/browser/search.test.js). Test worker shutdown, permission denials and failed API calls with controlled doubles. A covered line only proves it executed. Use the native checks below for real prompts, OS shortcuts and Chrome UI.
+### Writing reliable tests
+
+- Assert an observable result, including failure and cancellation paths when they matter. Use controlled doubles for worker shutdown, permission denials and failed API calls.
+- Use the [browser fixture](../tests/browser/fixture.js) for a disposable profile. Wait for UI changes with locators. Use `pollChrome(panel, predicate, arg)` for asynchronous Chrome API checks so each result is awaited before deciding whether to retry.
+- Browser collection reads live documents and workers at teardown. Use `reloadPanel(panel)` to save coverage before reloading. For self-closing UI, also exercise the action in a page that stays available for inspection, as in the [search tests](../tests/browser/search.test.js).
+- A covered line only proves it executed. Use the native checks below for real prompts, OS shortcuts and Chrome UI.
 
 ### Product coverage
 

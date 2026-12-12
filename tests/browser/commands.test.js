@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, reloadPanel, site, space, folder, pin, seed, row, rename, pollTree } from './fixture.js';
+import { openSnark, reloadPanel, site, space, folder, pin, seed, row, rename, pollTree, pollChrome } from './fixture.js';
 
 // A tab activation can put the panel host in the background. Send the same DOM
 // event there, even when the target space isn't the foreground Chrome tab.
@@ -119,17 +119,17 @@ test('a loose tab can start a space, move groups, become a favorite and unpin wi
   const favorite = panel.locator('.fav.open');
   await favorite.waitFor();
   await page.goto(site + '/Fresh');
-  await panel.waitForFunction(async id => (await chrome.tabs.get(id)).title === 'Fresh', id);
+  await pollChrome(panel, async id => (await chrome.tabs.get(id)).title === 'Fresh', id);
   // Wait for the panel to render the navigation, then open a fresh menu.
   await panel.waitForFunction(() => {
     document.querySelector('.fav.open')?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
     return [...document.querySelectorAll('#menu button')].some(b => b.textContent.startsWith('Replace favorite') && !b.disabled);
   });
   await panel.getByRole('button', { name: 'Replace favorite URL with current page' }).click();
-  await panel.waitForFunction(async url => (await chrome.storage.local.get('favorites')).favorites[0].url === url, site + '/Fresh');
+  await pollChrome(panel, async url => (await chrome.storage.local.get('favorites')).favorites[0].url === url, site + '/Fresh');
   await choose(panel, favorite, 'Remove from Favorites');
   await favorite.waitFor({ state: 'detached' });
-  await panel.waitForFunction(async id => !(await chrome.tabs.get(id)).pinned, id);
+  await pollChrome(panel, async id => !(await chrome.tabs.get(id)).pinned, id);
   assert.equal(page.isClosed(), false);
 });
 
@@ -145,7 +145,7 @@ test('extra Chrome pins can be activated, unpinned, added to favorites or closed
   }, site);
   const extra = i => panel.locator(`.extra[data-id="${ids[i]}"]`);
   await extra(0).click();
-  await panel.waitForFunction(async id => (await chrome.tabs.get(id)).active, ids[0]);
+  await pollChrome(panel, async id => (await chrome.tabs.get(id)).active, ids[0]);
   await choose(panel, extra(0), 'Unpin from Chrome');
   await extra(0).waitFor({ state: 'detached' });
   await choose(panel, extra(1), 'Add to Favorites');
@@ -169,15 +169,15 @@ test('unnamed groups can be recolored and saved, and New Tab joins the group', a
   await panel.keyboard.press('Escape');
   await head.dispatchEvent('contextmenu');
   await panel.locator('#menu [title="purple"]').click();
-  await panel.waitForFunction(async id => (await chrome.tabGroups.get(id)).color === 'purple', groupId);
+  await pollChrome(panel, async id => (await chrome.tabGroups.get(id)).color === 'purple', groupId);
   await choose(panel, head, 'New folder');
   await rename(panel, 'Grouped');
   await panel.locator('.folder').filter({ hasText: 'Grouped' }).waitFor();
   assert.equal((await tree(panel))[0].title, 'Untitled');
   await action(panel, 'new-tab').click();
-  await panel.waitForFunction(async id => (await chrome.tabs.query({ groupId: id })).length === 2, groupId);
+  await pollChrome(panel, async id => (await chrome.tabs.query({ groupId: id })).length === 2, groupId);
   await panel.locator('.today .tab.active [data-act="close-tab"]').dispatchEvent('click');
-  await panel.waitForFunction(async id => (await chrome.tabs.query({ groupId: id })).length === 1, groupId);
+  await pollChrome(panel, async id => (await chrome.tabs.query({ groupId: id })).length === 1, groupId);
 });
 
 test('archived folders keep their hierarchy, allow opening copies, and require confirmation to delete', async t => {
@@ -194,9 +194,9 @@ test('archived folders keep their hierarchy, allow opening copies, and require c
   await panel.locator('.afolder[data-id="docs"]').click();
   await row(panel, 'sub').click();
   await row(panel, 'p').click();
-  await panel.waitForFunction(async url => (await chrome.tabs.query({})).some(tab => tab.url === url), site + '/p');
+  await pollChrome(panel, async url => (await chrome.tabs.query({})).some(tab => tab.url === url), site + '/p');
   await choose(panel, row(panel, 'p'), 'Open (stays archived)');
-  await panel.waitForFunction(async url => (await chrome.tabs.query({})).filter(tab => tab.url === url).length === 2, site + '/p');
+  await pollChrome(panel, async url => (await chrome.tabs.query({})).filter(tab => tab.url === url).length === 2, site + '/p');
   await pollTree(panel, 'p', { parent: 'sub' });
   await choose(panel, row(panel, 'docs'), 'Delete now');
   await panel.getByRole('button', { name: 'Delete permanently? Click again' }).click();

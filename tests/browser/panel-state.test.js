@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, reloadPanel, site, space, pin, folder, row, seed, pollTree, rename } from './fixture.js';
+import { openSnark, reloadPanel, site, space, pin, folder, row, seed, pollTree, rename, pollChrome } from './fixture.js';
 
 test('startup follows the active group, reattaches pins by URL and discards stale links', async t => {
   const { panel } = await openSnark(t);
@@ -143,6 +143,7 @@ test('space switching tolerates tabs closing during activation and respects the 
     window.events = [];
     chrome.tabGroups.query = async ({ windowId }) => [
       { id: 1, title: 'A', color: 'green', collapsed: false, windowId },
+      { id: 3, title: 'C', color: 'blue', collapsed: false, windowId },
       { id: 2, title: 'B', color: 'red', collapsed: false, windowId },
     ];
     chrome.tabs.query = async params => {
@@ -162,6 +163,9 @@ test('space switching tolerates tabs closing during activation and respects the 
   await reloadPanel(panel);
   const a = panel.locator('#bar [data-space="a"]');
   const b = panel.locator('#bar [data-space="b"]');
+  await a.waitFor();
+  // Activation of tab 40 will fail. Chrome keeps C active, so only B may collapse.
+  await panel.evaluate(() => window.tabs.push({ id: 42, title: 'Three', groupId: 3, active: true }));
   await a.click();
   await panel.locator('.page-head [title="Search (⌘K)"]').first().waitFor();
   await panel.waitForFunction(() => events.includes('collapse 2'));
@@ -170,11 +174,13 @@ test('space switching tolerates tabs closing during activation and respects the 
     const { id: windowId } = await chrome.windows.getCurrent();
     await window.activate({ windowId, tabId: 9999 });
     await window.activate({ windowId: windowId + 1, tabId: 40 });
+    window.tabs.pop();
     window.tabs.push({ id: 41, title: 'Two', groupId: 2, active: true });
     await window.activate({ windowId, tabId: 41 });
   });
   await panel.locator('#bar .on[data-space="b"]').waitFor();
-  await panel.waitForFunction(() => events.includes('collapse 1'));
+  await panel.waitForFunction(() => events.includes('collapse 3'));
+  assert.equal(await panel.evaluate(() => events.includes('collapse 1')), true);
   assert.equal(await panel.evaluate(() => events.includes('activate 41')), false);
   await panel.evaluate(async () => {
     window.tabs = [];
@@ -271,7 +277,7 @@ test('restoring data reclaims a matching tab once, drops stale links and falls b
   });
   await panel.locator('.fav.open').dispatchEvent('contextmenu');
   await panel.getByRole('button', { name: 'Replace favorite URL with current page' }).click();
-  await panel.waitForFunction(async url => (await chrome.storage.local.get('favorites')).favorites[0].url === url, url + '/Next');
+  await pollChrome(panel, async url => (await chrome.storage.local.get('favorites')).favorites[0].url === url, url + '/Next');
   assert.equal(await panel.locator('.fav.open').getAttribute('title'), 'Saved');
 });
 
@@ -294,7 +300,7 @@ test('empty names, unnamed groups, and menus near the bottom of the panel', asyn
   assert.ok(await panel.locator('#menu').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await panel.locator('#menu .label, #menu hr').first().dispatchEvent('click');
   await panel.getByRole('button', { name: 'Move to Adopt' }).click();
-  await panel.waitForFunction(async () => {
+  await pollChrome(panel, async () => {
     const tree = (await chrome.storage.local.get('tree')).tree;
     return tree.find(n => n.id === 'p').parent === tree.find(n => n.title === 'Adopt')?.id;
   });

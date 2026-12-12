@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, site, space, pin, folder, row, seed, pollTree } from './fixture.js';
+import { openSnark, site, space, pin, folder, row, seed, pollTree, pollChrome } from './fixture.js';
 
 const work = space('work', 'Work');
 const home = space('home', 'Home');
@@ -12,7 +12,7 @@ const readTree = (panel) => panel.evaluate(async () => (await chrome.storage.loc
 
 // Moving and clearing the archive metadata are separate storage updates.
 async function expectRestored(panel, expected) {
-  await panel.waitForFunction(async ({ id, parent }) => {
+  await pollChrome(panel, async ({ id, parent }) => {
     const node = (await chrome.storage.local.get('tree')).tree.find((item) => item.id === id);
     return node?.parent === parent && !('from' in node) && !('archivedAt' in node);
   }, expected);
@@ -44,7 +44,7 @@ async function looseTab(panel, name) {
     await chrome.storage.sync.set({ features: { groupPins: { newTabsJoinSpace: false } } });
     return (await chrome.tabs.create({ url, active: false })).id;
   }, url);
-  await panel.waitForFunction(async ({ id, url }) => {
+  await pollChrome(panel, async ({ id, url }) => {
     const tab = await chrome.tabs.get(id);
     return tab.url === url && tab.status === 'complete';
   }, { id, url });
@@ -164,7 +164,7 @@ test('dragging closed pins, live pins and loose tabs into Favorites preserves UR
   await panel.locator('.drifted[data-id="saved"]').dragTo(favorites.getByTitle('Closed'));
   await favorites.locator('.open[title="Saved"]').waitFor();
   await row(panel, loose).dragTo(favorites, { targetPosition: { x: 5, y: 5 } });
-  await panel.waitForFunction(async (id) => {
+  await pollChrome(panel, async (id) => {
     const { favLinks } = await chrome.storage.session.get('favLinks');
     return Object.values(favLinks[(await chrome.windows.getCurrent()).id]).includes(id);
   }, loose);
@@ -210,7 +210,7 @@ test('hovering over Archive separates put-away folders from closed tabs, and fol
   await seed(panel, [work, home, docs, pin('child', docs.id)]);
   const id = await looseTab(panel, 'ReadLater');
   await page(panel, work.id).locator(`.loose [data-id="${id}"]`).dragTo(archiveButton(panel));
-  await panel.waitForFunction(async () => (await chrome.storage.local.get('archive')).archive?.length === 1);
+  await pollChrome(panel, async () => (await chrome.storage.local.get('archive')).archive?.length === 1);
   const drag = await startDrag(panel, row(panel, 'docs'));
   await drag.over(archiveButton(panel));
   const putAway = panel.locator('#archive-view [data-zone="archive"]');

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { openSnark, site, space, folder, pin, seed } from './fixture.js';
+import { openSnark, site, space, folder, pin, seed, pollChrome } from './fixture.js';
 
 // Present a fresh, real launch ticket without requiring a native shortcut. In frame mode,
 // keep the document alive after dismissal so we can inspect the result and close message.
@@ -160,7 +160,7 @@ test('search opens, reveals and reuses a saved pin, with one recent pick per ite
     (await chrome.tabs.query({})).filter((tab) => tab.url === url), saved.url);
   assert.equal((await matching()).length, 0);
   await choose(app, saved.title);
-  await app.panel.waitForFunction(async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), saved.url);
+  await pollChrome(app.panel, async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), saved.url);
   const { input, page, options } = await launch(app);
   await options.first().getByTitle('Open').waitFor();
   await input.press('Enter');
@@ -177,13 +177,13 @@ test('search opens archived pins in place and restores closed tabs only on Enter
     tree: [space('work', 'Work'), space('__archive__', 'Archive'), saved], archive: [closed],
   });
   await choose(app, saved.title);
-  await app.panel.waitForFunction(async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), saved.url);
+  await pollChrome(app.panel, async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), saved.url);
   await choose(app, closed.title, { reveal: true });
   await app.panel.locator('[data-kind="archived"].found').waitFor();
   const stored = () => app.panel.evaluate(() => chrome.storage.local.get(['tree', 'archive']));
   assert.deepEqual((await stored()).archive, [closed]);
   await choose(app, closed.title);
-  await app.panel.waitForFunction(async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), closed.url);
+  await pollChrome(app.panel, async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), closed.url);
   const { tree, archive } = await stored();
   assert.deepEqual(archive, []);
   assert.deepEqual(tree.find((item) => item.id === saved.id), saved);
@@ -196,7 +196,7 @@ test('search opens favorites as pinned tabs and switches to existing unpinned ta
   await app.panel.locator('.fav[data-id="news"]').waitFor();
   await choose(app, favorite.title);
   await app.panel.locator('.fav.found[data-id="news"]').waitFor();
-  await app.panel.waitForFunction(async (url) =>
+  await pollChrome(app.panel, async (url) =>
     (await chrome.tabs.query({ pinned: true })).some((tab) => tab.url === url), favorite.url);
   const tab = await app.context.newPage();
   await tab.goto(site + '/Reference');
@@ -213,10 +213,10 @@ test('search can open the web result or shortcut editor and keeps only six Snark
   await input.fill(site + '/direct');
   await input.press('Enter');
   await page.waitForFunction(() => window.dismissals === 1);
-  await app.panel.waitForFunction(async (url) =>
+  await pollChrome(app.panel, async (url) =>
     (await chrome.tabs.query({ active: true })).some((tab) => tab.url === url), site + '/direct');
   await choose(app, 'Edit keyboard shortcuts');
-  await app.panel.waitForFunction(async () => (await chrome.tabs.query({})).some((t) =>
+  await pollChrome(app.panel, async () => (await chrome.tabs.query({})).some((t) =>
     (t.pendingUrl || t.url).startsWith('chrome://extensions/shortcuts')));
   assert.deepEqual(await app.panel.evaluate(async () => (await chrome.storage.local.get('recentPicks')).recentPicks),
     ['action:shortcuts', ...recents.slice(0, 5)]);

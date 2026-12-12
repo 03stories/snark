@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { openSnark, site, space, folder, pin, row, seed } from './fixture.js';
+import { openSnark, site, space, folder, pin, row, seed, pollChrome } from './fixture.js';
 import { mountOverlay } from '../../features/search-launcher.js';
 
 test('Today Clear preserves the active tab and puts closed tabs in the global Archive', async (t) => {
@@ -23,13 +23,13 @@ test('Today Clear preserves the active tab and puts closed tabs in the global Ar
   await seed(panel, [space('work', 'Work')]);
   await panel.locator(`.today [data-id="${tabs.stale}"]`).waitFor();
   await panel.locator('.today [data-act="clear"]').dispatchEvent('click');
-  await panel.waitForFunction(async ({ active, stale }) =>
+  await pollChrome(panel, async ({ active, stale }) =>
     !!(await chrome.tabs.get(active).catch(() => null)) && !(await chrome.tabs.get(stale).catch(() => null)), tabs);
   await panel.locator('#bar').getByRole('button', { name: 'Archive', exact: true }).click();
   const closed = panel.locator('[data-kind="archived"]').filter({ hasText: 'Clearable' });
   await closed.waitFor();
   await closed.click();
-  await panel.waitForFunction(async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), site + '/Clearable');
+  await pollChrome(panel, async (url) => (await chrome.tabs.query({})).some((tab) => tab.url === url), site + '/Clearable');
   await closed.waitFor({ state: 'detached' });
 });
 
@@ -139,7 +139,7 @@ test('search opens a typed address or Google by default and arrows still open ma
     await search.press('Enter').catch((error) => {
       if (!popup.isClosed()) throw error;
     });
-    await panel.waitForFunction(async ({ windowId, url }) =>
+    await pollChrome(panel, async ({ windowId, url }) =>
       (await chrome.tabs.query({ windowId })).some((tab) => tab.url === url), { windowId, url });
     if (!popup.isClosed()) await popup.waitForEvent('close');
   }

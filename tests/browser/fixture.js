@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const extension = process.env.SNARK_EXTENSION || fileURLToPath(new URL('../../', import.meta.url));
 export const site = 'http://127.0.0.1:8173';
@@ -80,8 +81,19 @@ export async function rename(panel, title) {
   await input.press('Enter');
 }
 
+// waitForFunction checks the immediate return value, so a Promise resolving
+// to false can end the wait. Poll Chrome APIs using their resolved values.
+export async function pollChrome(panel, predicate, arg) {
+  const deadline = Date.now() + 8000;
+  do {
+    if (await panel.evaluate(predicate, arg)) return;
+    await delay(25);
+  } while (Date.now() < deadline);
+  throw new Error(`Timed out waiting for Chrome: ${predicate}`);
+}
+
 export async function pollTree(panel, id, fields) {
-  await panel.waitForFunction(async ({ id, fields }) => {
+  await pollChrome(panel, async ({ id, fields }) => {
     const { tree } = await chrome.storage.local.get('tree');
     const node = tree?.find((item) => item.id === id);
     return node && Object.entries(fields).every(([field, value]) => node[field] === value);
