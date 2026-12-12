@@ -157,7 +157,7 @@ npm run package    # dist/snark-<version>.zip for the Chrome Web Store (strips "
 npm run icons      # regenerate icons/ from tools/make-icons.py (Pillow + numpy)
 ```
 
-Run `npm ci`, `npx playwright install chromium`, and `npm run test:browser` for the unpacked browser suite. See [the test guide](docs/testing.md) for product coverage and the native Chrome release checks.
+Run `npm ci` and `npx playwright install chromium` once. Use `npm run test:browser` for the unpacked extension or `npm run coverage` to measure both suites against every JavaScript file in the store package. CI requires 100% line, statement, function and branch coverage. See [the test guide](docs/testing.md) for reports, focused runs and native Chrome checks.
 
 ```
 background.js          service worker: opens the sidebar from the toolbar, loads feature modules
@@ -190,8 +190,6 @@ docs/                  PUBLISHING.md checklist, STORE_LISTING.md draft
 - Per-space theme and icon: on the space's folder in `tree` (`theme`, `icon`).
 - Which space each window is in: `chrome.storage.session` → `activeSpace`. New tabs use this to pick a space.
 - Feature settings: `chrome.storage.sync`.
-
-Run `npm test` (Node 20+). It tests the pure tree operations: moving, nesting, deleting and migration.
 
 ### Adding a tweak
 1. Copy `features/_template.js`.

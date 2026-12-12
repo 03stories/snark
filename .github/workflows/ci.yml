@@ -22,12 +22,21 @@ jobs:
         run: for f in $(git ls-files '*.js' '*.mjs'); do node --check "$f"; done
       - name: Tests
         run: npm test
-      - name: Install browser test tools
+      - name: Install test and coverage tools
         run: npm ci
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
       - name: Browser tests
         run: npm run test:browser
+      - name: Check shipped JavaScript coverage
+        run: npm run coverage
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: snark-coverage
+          path: coverage/full/
+          retention-days: 14
       - name: Prepare release notes from CHANGELOG.md
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
