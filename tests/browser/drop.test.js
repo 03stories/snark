@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, site, space, pin, folder, row, seed, pollTree, pollChrome } from './fixture.js';
+import { openSnark, site, space, pin, folder, row, seed, pollTree, pollChrome, startDrag } from './fixture.js';
 
 const work = space('work', 'Work');
 const home = space('home', 'Home');
@@ -17,25 +17,6 @@ async function expectRestored(panel, expected) {
     return node?.parent === parent && !('from' in node) && !('archivedAt' in node);
   }, expected);
   assert.deepEqual((await readTree(panel)).find((item) => item.id === expected.id), expected);
-}
-
-// Use a shared DataTransfer for gestures where we need to pause between
-// dragover and drop, inspect the indicator or exercise a rejected drop.
-async function startDrag(panel, source) {
-  const dataTransfer = await panel.evaluateHandle(() => new DataTransfer());
-  await source.dispatchEvent('dragstart', { dataTransfer });
-  async function dispatch(target, type, fraction) {
-    const box = await target.boundingBox();
-    assert.ok(box, `Drop target is hidden: ${target}`);
-    await target.dispatchEvent(type, { dataTransfer, clientY: box.y + box.height * fraction });
-  }
-  return {
-    over: (target, fraction = 0.5) => dispatch(target, 'dragover', fraction),
-    async drop(target, fraction = 0.5) {
-      await dispatch(target, 'drop', fraction);
-      await dataTransfer.dispose();
-    },
-  };
 }
 
 async function looseTab(panel, name) {

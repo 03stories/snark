@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, reloadPanel, site, space, folder, pin, row, seed, menu, rename, pollTree, pollChrome } from './fixture.js';
+import { openSnark, reloadPanel, site, space, folder, pin, row, seed, menu, rename, pollTree, pollChrome, startDrag } from './fixture.js';
 
 test('spaces adopt Chrome groups, assign unused colors, and drive tab activation', async (t) => {
   const { panel } = await openSnark(t);
@@ -103,9 +103,16 @@ test('dragging a saved pin into a folder and onto another space updates the tree
   const reference = row(panel, 'ref');
   await reference.dragTo(row(panel, 'docs'));
   await pollTree(panel, 'ref', { parent: 'docs' });
+  await reference.waitFor({ state: 'detached' });
+  assert.equal(await row(panel, 'docs').locator('.count').textContent(), '1');
   await row(panel, 'docs').click();
-  await reference.dragTo(panel.locator('#bar').getByTitle('Home', { exact: true }));
+  const home = panel.locator('#bar').getByTitle('Home', { exact: true });
+  const drag = await startDrag(panel, reference);
+  await drag.over(home);
+  assert.match(await home.getAttribute('class'), /drop-into/);
+  await drag.drop(home);
   await pollTree(panel, 'ref', { parent: 'home' });
+  await panel.locator('.page[data-space="home"] .pin[data-id="ref"]').waitFor();
 });
 
 test('moving a live pinned tab in Chrome updates its saved space', async (t) => {

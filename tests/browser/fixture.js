@@ -2,6 +2,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -65,6 +66,25 @@ export const space = (id, title, color = 'blue') => ({ id, title, type: 'folder'
 export const folder = (id, parent, title = id) => ({ id, title, type: 'folder', parent });
 export const pin = (id, parent, title = id, path = id) => ({ id, title, type: 'pin', parent, url: `${site}/${path}` });
 export const row = (panel, id) => panel.locator(`.row[data-id="${id}"]`);
+
+// Use a shared DataTransfer for gestures where we need to pause between
+// dragover and drop, inspect the indicator or exercise a rejected drop.
+export async function startDrag(panel, source) {
+  const dataTransfer = await panel.evaluateHandle(() => new DataTransfer());
+  await source.dispatchEvent('dragstart', { dataTransfer });
+  async function dispatch(target, type, fraction) {
+    const box = await target.boundingBox();
+    assert.ok(box, `Drop target is hidden: ${target}`);
+    await target.dispatchEvent(type, { dataTransfer, clientY: box.y + box.height * fraction });
+  }
+  return {
+    over: (target, fraction = 0.5) => dispatch(target, 'dragover', fraction),
+    async drop(target, fraction = 0.5) {
+      await dispatch(target, 'drop', fraction);
+      await dataTransfer.dispose();
+    },
+  };
+}
 
 export async function seed(panel, tree) {
   await panel.evaluate((tree) => chrome.storage.local.set({ tree }), tree);
