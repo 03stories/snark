@@ -39,3 +39,21 @@ test('snapshot: pins with open/currentUrl, nested folders, Today, notInSpace, ar
   assert.equal(s.favorites[0].title, 'Mail');
   assert.equal(s.version, '9.9');
 });
+
+test('offline spaces and archived folders keep their contents with missing metadata', () => {
+  const snapshot = buildSnapshot({
+    tree: [
+      { id: 'S', type: 'folder', title: 'Saved', parent: null },
+      { id: ARCHIVE_ID, type: 'folder', title: 'Archive', parent: null },
+      { id: 'F', type: 'folder', parent: ARCHIVE_ID, title: 'Research', archivedAt: 1000 },
+      { id: 'p', type: 'pin', parent: 'F', title: 'Old', url: 'https://old.example/' },
+    ],
+    groups: [], links: {}, tabs: [],
+  });
+  assert.equal(snapshot.spaces[0].color, 'grey');
+  assert.deepEqual(snapshot.spaces[0].today, []);
+  assert.equal(snapshot.archive.emptyAfterHours, null);
+  assert.equal(snapshot.archive.items[0].archivedAt, '1970-01-01T00:00:01.000Z');
+  assert.equal(snapshot.archive.items[0].fromSpace, null);
+  assert.equal(snapshot.archive.items[0].items[0].title, 'Old');
+});

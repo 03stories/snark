@@ -27,3 +27,10 @@ test('folders start collapsed and reopening the sidebar restores expansions for 
   chrome.storage.session = newSession();
   assert.equal((await loadExpandedFolders(1)).size, 0);
 });
+
+test('an unavailable session store leaves folders collapsed without blocking changes', async () => {
+  const fail = async () => { throw new Error('session ended'); };
+  globalThis.chrome = { storage: { session: { get: fail, set: fail } } };
+  assert.deepEqual(await loadExpandedFolders(1), new Set());
+  await assert.doesNotReject(saveExpandedFolders(1, new Set(['docs'])));
+});

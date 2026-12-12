@@ -2,29 +2,14 @@
 // chrome.storage and an in-memory folder (fake File System Access handles).
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { FakeDir } from './agent-fixture.js';
+import { tabFixture } from './tab-fixture.js';
+import { applyCommand, undo } from '../core/agent-ops.js';
+import { processInbox, writeState } from '../core/agent-folder.js';
+import * as T from '../core/tree.js';
 
-// ---- minimal chrome mock
-const areas = { local: {}, session: {}, sync: {} };
-const area = (name) => ({
-  get: async (k) => {
-    const d = areas[name];
-    const keys = k == null ? Object.keys(d) : [].concat(k);
-    return Object.fromEntries(keys.filter((x) => x in d).map((x) => [x, structuredClone(d[x])]));
-  },
-  set: async (o) => { for (const [k, v] of Object.entries(o)) areas[name][k] = structuredClone(v); },
-  remove: async (k) => { for (const x of [].concat(k)) delete areas[name][x]; },
-});
-globalThis.chrome = {
-  storage: { local: area('local'), session: area('session'), sync: area('sync') },
-  tabGroups: { query: async () => [], update: async () => {} },
-  tabs: { get: async () => { throw new Error('no tab'); } },
-};
-
-const { applyCommand, undo } = await import('../core/agent-ops.js');
-const { processInbox, writeState } = await import('../core/agent-folder.js');
-const T = await import('../core/tree.js');
-
-beforeEach(() => { areas.local = {}; areas.session = {}; });
+let areas;
+beforeEach(() => { areas = tabFixture(); });
 const tree = () => areas.local.tree ?? [];
 const titles = (parent) => T.childrenOf(tree(), parent).map((n) => n.title);
 const root = (title) => tree().find((n) => n.parent == null && n.title === title);
@@ -239,31 +224,6 @@ test('old whole-snapshot undo entries are ignored', async () => {
   await assert.rejects(undo('old'), /nothing to undo/);
 });
 
-// ---- in-memory File System Access handles
-class FakeFile {
-  constructor() { this.text = ''; this.lastModified = 0; }
-}
-class FakeDir {
-  constructor(name = 'root') { this.name = name; this.kind = 'directory'; this.items = new Map(); }
-  async getDirectoryHandle(n, { create } = {}) {
-    if (!this.items.has(n)) { if (!create) throw Object.assign(new Error('nf'), { name: 'NotFoundError' }); this.items.set(n, new FakeDir(n)); }
-    return this.items.get(n);
-  }
-  async getFileHandle(n, { create } = {}) {
-    if (!this.items.has(n)) { if (!create) throw Object.assign(new Error('nf'), { name: 'NotFoundError' }); this.items.set(n, new FakeFile()); }
-    const f = this.items.get(n);
-    return {
-      kind: 'file',
-      getFile: async () => ({ text: async () => f.text, lastModified: f.lastModified }),
-      createWritable: async () => { let buf = ''; return { write: async (t) => { buf += t; }, close: async () => { f.text = buf; f.lastModified = Date.now(); } }; },
-    };
-  }
-  async removeEntry(n) { this.items.delete(n); }
-  async *entries() { for (const [n, v] of this.items) yield [n, v instanceof FakeDir ? v : await this.getFileHandle(n)]; }
-  put(name, text, ageMs = 5000) { const f = new FakeFile(); f.text = text; f.lastModified = Date.now() - ageMs; this.items.set(name, f); }
-  read(name) { return this.items.get(name)?.text; }
-}
-
 test('processInbox applies ready files in order, writes results and a log', async () => {
   const dir = new FakeDir();
   const inbox = await dir.getDirectoryHandle('inbox', { create: true });
@@ -296,6 +256,18 @@ test('writeState only rewrites when content changes', async () => {
   assert.equal(await writeState(dir, { a: 1 }), false);
   assert.equal(await writeState(dir, { a: 2 }), true);
   assert.equal(JSON.parse(dir.read('state.json')).a, 2);
+});
+
+test('a failed state write can be retried and a newly connected folder receives the same snapshot', async (t) => {
+  const dir = new FakeDir();
+  const snapshot = { version: 'retry' };
+  const failure = t.mock.method(dir, 'getFileHandle', async () => { throw new Error('permission lost'); });
+  await assert.rejects(writeState(dir, snapshot), /permission lost/);
+  failure.mock.restore();
+  for (const target of [dir, new FakeDir()]) {
+    await writeState(target, snapshot);
+    assert.equal(JSON.parse(target.read('state.json')).version, snapshot.version);
+  }
 });
 
 test('AGENTS.md: created, upgraded if unedited, left alone if edited', async () => {
@@ -341,4 +313,247 @@ test('processInbox can hand commands to another context (the background host doe
   assert.equal(results[0].summary, 'applied remotely');
   assert.equal(tree().some((n) => n.title === 'Elsewhere'), false); // the default engine wasn't used
   assert.match(dir.read('activity.log'), /✓ 01\.json \(hi\) — applied remotely/);
+});
+
+test('invalid commands leave saved spaces, favorites and the undo journal intact', async () => {
+  await applyCommand(research);
+  const s = root('Vector DBs').id;
+  const folder = tree().find((n) => n.title === 'Docs').id;
+  const before = structuredClone(areas.local);
+  for (const [cmd, reason] of [
+    [[], /JSON object/],
+    [{ ops: Array(101).fill({ op: 'addFavorites' }) }, /too many ops/],
+    [{ ops: [{}] }, /unknown op/],
+    [{ op: 'createSpace', title: '  ' }, /non-empty string/],
+    [{ op: 'createSpace', title: 'A', color: 'indigo' }, /unknown color/],
+    [{ op: 'addItems', space: '' }, /missing space/],
+    [{ op: 'addItems', space: s, path: 'Absent', createPath: false }, /no folder "Absent"/],
+    [{ op: 'addItems', space: s, items: {} }, /items must be a list/],
+    [{ op: 'addItems', space: s, items: [{}] }, /each item needs/],
+    [{ op: 'update', id: s, title: 'Renamed' }, /use updateSpace/],
+    [{ op: 'update', id: folder, url: 'https://example.com/' }, /only pins/],
+    [{ op: 'move', id: folder }, /missing "to"/],
+    [{ op: 'restore', id: folder }, /isn’t in the Archive/],
+    [{ op: 'updateFavorite', id: 'absent' }, /no favorite/],
+    [{ op: 'removeFavorite', id: 'absent' }, /no favorite/],
+  ]) {
+    await assert.rejects(applyCommand(cmd), reason);
+    assert.deepEqual(areas.local, before);
+  }
+});
+
+test('the 1,000 new item limit includes path folders across operations and skips duplicates', async () => {
+  const items = Array.from({ length: 999 }, (_, i) => ({ pin: String(i), url: 'https://example.com/' + i }));
+  const create = { op: 'createSpace', title: 'Collection', items: [...items, items[0]] };
+  const add = { op: 'addItems', space: 'Collection', path: ['Last'], items: [] };
+  await assert.rejects(applyCommand({ ops: [create, { ...add, path: ['Last', 'Overflow'] }] }), /too many items/);
+  assert.deepEqual(tree(), []);
+  const result = await applyCommand({ ops: [create, add] });
+  assert.deepEqual([result.stats.pins, result.stats.folders, result.stats.skipped], [999, 1, 1]);
+});
+
+test('agent can reference a space by id or title, place pins first, edit and clear a note', async () => {
+  const { results: [{ space }] } = await applyCommand({ op: 'createSpace', title: 'Work' });
+  const result = await applyCommand({ op: 'addItems', space: { id: space }, position: 'top', items: [
+    { title: 'A', url: 'https://a.local/' }, { title: 'B', url: 'https://b.local/' },
+  ] });
+  assert.deepEqual(titles(space), ['A', 'B']);
+  const id = result.created.find((n) => n.title === 'B').id;
+  await applyCommand({ ops: [
+    { op: 'update', id, url: 'https://new.example', note: 'new URL' },
+    { op: 'move', id, to: { space: { title: 'Work' } }, position: 'top' },
+  ] });
+  assert.deepEqual(titles(space), ['B', 'A']);
+  assert.equal(T.byId(tree(), id).url, 'https://new.example/');
+  assert.equal(T.byId(tree(), id).note, 'new URL');
+  await applyCommand({ ops: [
+    { op: 'update', id, note: '' },
+    { op: 'move', id, to: { space, path: 'Later' }, position: 'top' },
+  ] });
+  assert.equal(T.byId(tree(), id).note, undefined);
+  assert.deepEqual(titles(T.byId(tree(), id).parent), ['B']);
+  const noop = await applyCommand({ ops: [{ op: 'addItems', space }, { op: 'addFavorites' }] });
+  assert.equal(noop.summary, 'No changes');
+});
+
+test('space renames and color changes follow the live group, even if another group is untitled', async (t) => {
+  const group = { id: 9, title: 'Home', color: 'green', windowId: 3 };
+  const ctx = { windowId: 3, groups: [{ id: 4 }, group] };
+  areas.groups.push(group);
+  const update = t.mock.method(chrome.tabGroups, 'update');
+  await applyCommand({ op: 'updateSpace', space: 'Home', title: 'Office', color: 'blue' }, ctx);
+  assert.deepEqual(update.mock.calls.map((c) => c.arguments), [[9, { title: 'Office' }], [9, { color: 'blue' }]]);
+  await applyCommand({ ops: [
+    { op: 'createSpace', title: 'Saved' },
+    { op: 'updateSpace', space: 'Saved', title: 'Saved', color: 'orange' },
+    { op: 'updateSpace', space: 'Saved', title: 'Offline', color: 'red' },
+    { op: 'updateSpace', space: 'Offline', icon: '📚' },
+  ] }, ctx);
+  assert.equal(update.mock.callCount(), 2);
+  assert.equal(root('Offline').icon, '📚');
+  assert.equal(root('Offline').color, 'red');
+});
+
+test('moving a folder regroups its live tabs, skips stale links and survives Chrome errors', async (t) => {
+  await applyCommand(research);
+  const docs = tree().find((n) => n.title === 'Docs').id;
+  const pin = tree().find((n) => n.title === 'pgvector').id;
+  const overview = tree().find((n) => n.title === 'Overview').id;
+  areas.session.pinLinks = { [pin]: 1, [overview]: 2 };
+  areas.tabs.push({ id: 1, windowId: 2 });
+  areas.groups.push({ id: 4, windowId: 2, title: 'Work' });
+  const group = t.mock.method(chrome.tabs, 'group');
+  await applyCommand({ ops: [
+    { op: 'createSpace', title: 'Work' },
+    { op: 'move', id: docs, to: { space: 'Work' } },
+    { op: 'move', id: overview, to: { space: 'Work' } },
+  ] });
+  assert.equal(areas.tabs[0].groupId, 4);
+  assert.deepEqual(group.mock.calls.map((c) => c.arguments), [[{ tabIds: [1], groupId: 4 }]]);
+  const warn = t.mock.method(console, 'warn', () => {});
+  group.mock.mockImplementation(async () => { throw new Error('window closed'); });
+  const result = await applyCommand({ op: 'move', id: pin, to: { space: 'Vector DBs' } });
+  assert.equal(result.status, 'ok');
+  assert.equal(T.rootOf(tree(), pin).title, 'Vector DBs');
+  assert.equal(warn.mock.calls[0].arguments[2].message, 'window closed');
+});
+
+test('archiving a folder twice unlinks just its open pins and reports a skipped duplicate', async () => {
+  await applyCommand(research);
+  const id = tree().find((n) => n.title === 'Docs').id;
+  const pin = tree().find((n) => n.title === 'pgvector').id;
+  areas.session.pinLinks = { [pin]: 23, other: 24 };
+  const result = await applyCommand({ ops: [{ op: 'archive', id }, { op: 'archive', id }] });
+  assert.equal(result.stats.archived, 1);
+  assert.equal(result.stats.skipped, 1);
+  assert.deepEqual(areas.session.pinLinks, { other: 24 });
+});
+
+test('undo reports missing parents, edited and deleted pins, and keeps manually restored items', async () => {
+  areas.local.tree = [
+    { type: 'folder', id: 'root', parent: null, title: 'Home' },
+    { type: 'folder', id: 'folder', parent: 'root', title: 'Docs' },
+    ...['removed', 'moved', 'deleted', 'edited', 'restored'].map((id) =>
+      ({ id, title: id, type: 'pin', parent: 'folder', url: 'https://example.com/' + id })),
+  ];
+  const restored = { ...T.byId(tree(), 'restored'), parent: 'root', title: 'Manual' };
+  await applyCommand({ ops: [
+    { op: 'remove', id: 'removed' },
+    { op: 'remove', id: 'restored' },
+    { op: 'move', id: 'moved', to: { space: 'Home' } },
+    { op: 'update', id: 'deleted', title: 'Deleted' },
+    { op: 'update', id: 'edited', title: 'Edited' },
+  ] });
+  await userEdit((nodes) => [
+    ...nodes.filter((n) => n.id === 'root' || n.id === 'moved'),
+    { ...T.byId(nodes, 'edited'), title: 'My edit', parent: 'root' }, restored,
+  ]);
+  const result = await undo();
+  assert.equal(result.status, 'conflict');
+  assert.equal(result.conflicts.length, 4);
+  assert.match(result.error, /can't restore “removed”/);
+  assert.match(result.error, /can't move “moved” back/);
+  assert.match(result.error, /“Deleted” has since been deleted/);
+  assert.match(result.error, /“Edited” has been changed/);
+  await undo(null, { force: true });
+  assert.deepEqual(titles('root'), ['moved', 'My edit', 'Manual']);
+});
+
+test('forced undo preserves a populated space and undoing removal can recover it from an empty store', async () => {
+  await applyCommand({ op: 'createSpace', title: 'Home' });
+  const home = root('Home');
+  await userEdit((nodes) => [...nodes, ...['One', 'Two'].map((title) => ({ type: 'folder', id: title, parent: home.id, title }))]);
+  const result = await undo(null, { force: true });
+  assert.match(result.summary, /left 1 item /);
+  assert.match(result.skipped[0], /still has 2 items/);
+  assert.deepEqual(titles(home.id), ['One', 'Two']);
+  await applyCommand({ op: 'remove', id: home.id });
+  delete areas.local.tree;
+  delete areas.local.favorites;
+  assert.equal((await undo()).status, 'ok');
+  assert.deepEqual(titles(home.id), ['One', 'Two']);
+});
+
+test('favorite updates match the old URL and undo restores order around a later manual addition', async () => {
+  const a = 'https://a.example/';
+  const b = 'https://b.example/';
+  await applyCommand({ op: 'addFavorites', items: [{ url: a }, { pin: 'B', url: b }] });
+  const [first, second] = areas.local.favorites;
+  assert.deepEqual([first.title, second.title], [a, 'B']);
+  await assert.rejects(applyCommand({ op: 'updateFavorite', match: a, position: -1 }), /position must be/);
+  await applyCommand({ op: 'updateFavorite', match: a, url: 'https://new.example', position: 'last' });
+  assert.deepEqual(areas.local.favorites.map((f) => f.url), [b, 'https://new.example/']);
+  const mine = { id: 'mine', title: 'Mine', url: 'https://mine.example/' };
+  areas.local.favorites.splice(1, 0, mine);
+  await undo();
+  assert.deepEqual(areas.local.favorites, [first, mine, second]);
+  await applyCommand({ op: 'updateFavorite', match: b, position: 1 });
+  assert.deepEqual(areas.local.favorites, [first, second, mine]);
+});
+
+test('undo restores removed favorites by index without duplicating a manually re-added URL', async () => {
+  const [a, b, c] = areas.local.favorites = ['A', 'B', 'C'].map((id) =>
+    ({ id, title: id, url: 'https://' + id.toLowerCase() + '.example/' }));
+  await applyCommand({ ops: [{ op: 'removeFavorite', id: a.id }, { op: 'removeFavorite', id: b.id }] });
+  const mine = { ...b, id: 'mine' };
+  areas.local.favorites.push(mine);
+  await undo();
+  assert.deepEqual(areas.local.favorites, [a, c, mine]);
+});
+
+test('favorite undo protects edits, deletions and reordering when reversing a batch', async () => {
+  const [a, b, c] = areas.local.favorites = ['A', 'B', 'C'].map((id) =>
+    ({ id, title: id, url: 'https://' + id.toLowerCase() + '.example/' }));
+  await applyCommand({ ops: [
+    { op: 'updateFavorite', id: a.id, title: 'First', position: 'last' },
+    { op: 'updateFavorite', id: b.id, title: 'Second' },
+    { op: 'addFavorites', items: [{ title: 'D', url: 'https://d.example/' }, { title: 'E', url: 'https://e.example/' }] },
+  ] });
+  const later = [{ ...b, title: 'My B' }, c, { ...areas.local.favorites[3], title: 'My D' }];
+  areas.local.favorites = structuredClone(later);
+  const result = await undo();
+  assert.equal(result.status, 'conflict');
+  assert.match(result.error, /“First” has since been removed/);
+  assert.match(result.error, /“Second” has been changed/);
+  assert.match(result.error, /favorites have been reordered/);
+  assert.match(result.error, /“D” has been changed/);
+  await undo(null, { force: true });
+  assert.deepEqual(areas.local.favorites, later);
+});
+
+test('undo leaves an imported favorite with missing fields untouched', async () => {
+  areas.local.favorites = [{ id: 'imported' }];
+  await applyCommand({ op: 'createSpace', title: 'Home' });
+  areas.local.favorites[0].title = 'Found later';
+  assert.equal((await undo()).status, 'ok');
+  assert.deepEqual(areas.local.favorites, [{ id: 'imported', title: 'Found later' }]);
+});
+
+test('known unedited guides are replaced in place, and a second scaffold preserves a custom CLAUDE.md', async (t) => {
+  const { scaffold } = await import('../core/agent-folder.js');
+  const { AGENTS_MD } = await import('../core/agent-templates.js');
+  const dir = new FakeDir();
+  dir.put('AGENTS.md', 'old guide');
+  // Simulate the exact digest of the released v7 guide without copying it into the fixture.
+  const v7 = '9bc8b9e11e060c3cc270044c4105b19e364b96e6e2629dd69d52db7031af8960';
+  t.mock.method(crypto.subtle, 'digest', async () => Buffer.from(v7, 'hex'));
+  await scaffold(dir);
+  assert.equal(dir.read('AGENTS.md'), AGENTS_MD);
+  assert.equal(dir.read('AGENTS.latest.md'), undefined);
+  dir.put('CLAUDE.md', 'custom instructions');
+  await scaffold(dir);
+  assert.equal(dir.read('CLAUDE.md'), 'custom instructions');
+});
+
+test('a rejected command is logged and moved to processed even when the worker throws a string', async () => {
+  const dir = new FakeDir();
+  const inbox = await dir.getDirectoryHandle('inbox', { create: true });
+  inbox.put('bad.json', '{"op":"bad"}');
+  const [invalid] = await processInbox(dir, {});
+  assert.match(invalid.error, /unknown op/);
+  inbox.put('failed.json', '{}');
+  const [failed] = await processInbox(dir, {}, null, async () => { throw 'write failed'; });
+  assert.equal(failed.error, 'write failed');
+  assert.equal(inbox.items.size, 0);
+  assert.match(dir.read('activity.log'), /✗ failed.json — write failed/);
 });

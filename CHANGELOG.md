@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- If a tab closes while you drag it, dropping it no longer leaves a stray pin, favorite, or Archive entry.
+- Choosing **New folder inside** after the parent was deleted in another window no longer saves an inaccessible folder.
+- Snark retries a failed agent snapshot write and writes the current snapshot when you switch folders.
+- Agent commands now enforce the 1,000 new pin and folder limit across all operations, including folders created in a path. Split larger batches into separate command files.
+
 ## 1.4.4
 
 - Type a web address or a Google query in Search Snark and press Enter to open it in a new tab. Press ↓ to choose a matching saved tab or other Snark result.

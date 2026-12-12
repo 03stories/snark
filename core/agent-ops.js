@@ -13,7 +13,7 @@ export const THEME_KEYS = Object.keys(THEMES);
 const UNDO_KEY = 'agentUndo';
 const UNDO_MAX = 20;
 const MAX_OPS = 100;
-const MAX_NEW_ITEMS = 1000;
+export const MAX_NEW_ITEMS = 1000;
 
 const norm = (s) => String(s ?? '').trim().toLowerCase();
 const uid = () => crypto.randomUUID();
@@ -60,7 +60,7 @@ class Draft {
   roots() { return T.spaceRoots(this.tree); }
 
   /** A space by id or title. A Chrome tab group with that title (but no saved space yet) becomes one. */
-  space(ref, { create = false, where = 'space', color } = {}) {
+  space(ref, { create = false, where, color }) {
     const key = typeof ref === 'object' && ref ? (ref.id ?? ref.title) : ref;
     if (key == null || key === '') fail(`${where}: missing space`);
     const byIdHit = this.roots().find((r) => r.id === key);
@@ -82,7 +82,7 @@ class Draft {
   }
 
   /** Walk (and optionally create) a folder path under a parent. */
-  folderPath(parentId, path = [], { create = true, where = 'path' } = {}) {
+  folderPath(parentId, path, { create, where }) {
     let pid = parentId;
     for (const seg of [].concat(path ?? [])) {
       const title = checkTitle(String(seg), where);
@@ -90,7 +90,7 @@ class Draft {
       if (!f) {
         if (!create) fail(`${where}: no folder "${title}"`);
         f = { id: uid(), type: 'folder', parent: pid, title };
-        this.tree.push(f);
+        this.place(f, 'bottom');
         this.stats.folders++;
         this.created.push({ type: 'folder', id: f.id, title });
       }
@@ -100,6 +100,8 @@ class Draft {
   }
 
   place(node, position) {
+    // Count only actual additions, including folders created by a path.
+    if (this.stats.pins + this.stats.folders >= MAX_NEW_ITEMS) fail(`too many items (max ${MAX_NEW_ITEMS} per command)`);
     if (position === 'top') {
       const first = T.childrenOf(this.tree, node.parent)[0];
       this.tree = T.insertNode(this.tree, node, first?.id ?? null);
@@ -113,7 +115,6 @@ class Draft {
     const list = position === 'top' ? [...items].reverse() : items;
     for (const [i, it] of list.entries()) {
       const w = `${where}.items[${position === 'top' ? items.length - 1 - i : i}]`;
-      if (this.stats.pins + this.stats.folders > MAX_NEW_ITEMS) fail(`too many items (max ${MAX_NEW_ITEMS} per command)`);
       if (it && typeof it.folder === 'string') {
         const title = checkTitle(it.folder, w);
         let f = T.childrenOf(this.tree, parentId).find((n) => n.type === 'folder' && norm(n.title) === norm(title));

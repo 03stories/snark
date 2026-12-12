@@ -37,3 +37,28 @@ test('large inline icons are not cached (storage budget)', () => {
   assert.equal(FI.usableIcon('data:image/png;base64,' + 'A'.repeat(100)), true);
   assert.equal(FI.usableIcon('data:image/png;base64,' + 'A'.repeat(5000)), false);
 });
+
+test('missing or malformed page URLs cannot trigger a remote favicon lookup', () => {
+  assert.equal(FI.originOf('invalid'), null);
+  assert.equal(FI.iconFor(undefined), 'chrome-extension://x/_favicon/?pageUrl=&size=32');
+  assert.equal(FI.iconFor('invalid', {}, { useGoogle: true }), FI.chromeFavicon('invalid'));
+  assert.deepEqual(FI.iconPairsForTab({ url: 'invalid', favIconUrl: 'https://x/i.ico' }, 'https://x/'), []);
+});
+
+test('the 400-entry cache retains refreshed icons and avoids redundant writes', async (t) => {
+  const icon = 'https://example.test/icon';
+  const updated = icon + '?new';
+  const key = (i) => 'u:https://example.test/' + i;
+  const set = t.mock.method(chrome.storage.local, 'set');
+  store.favicons = Object.fromEntries(Array.from({ length: 400 }, (_, i) => [key(i), icon]));
+  await FI.rememberIcons([[null, icon], [key(10), 'broken']]);
+  await FI.rememberIcons([[key(10), icon]]);
+  assert.equal(set.mock.callCount(), 0);
+  await FI.rememberIcons([[key(0), updated], [key(400), icon]]);
+  const cache = await FI.getIconCache();
+  assert.equal(Object.keys(cache).length, 400);
+  assert.equal(cache[key(0)], updated);
+  assert.equal(cache[key(1)], undefined);
+  assert.equal(cache[key(400)], icon);
+  assert.equal(set.mock.callCount(), 1);
+});

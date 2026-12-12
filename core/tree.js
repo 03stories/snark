@@ -434,11 +434,13 @@ export async function clearArchiveMarks(id) {
 
 export async function newFolder(parentId, title = 'New folder', windowId) {
   const node = { id: uid(), type: 'folder', parent: parentId, title };
-  await mutate(async (t) => {
+  const tree = await mutate(async (t) => {
+    // A folder menu may outlive its parent after an edit in another window.
+    if (parentId != null && byId(t, parentId)?.type !== 'folder') return t;
     if (parentId == null) node.color = randomSpaceColor(t, await chrome.tabGroups.query({ windowId }));
     return [...t, node];
   });
-  return node.id;
+  return byId(tree, node.id)?.id;
 }
 
 /** Sub-folders hand their contents to their parent. Removing a space removes its pins (tabs stay open). */

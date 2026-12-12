@@ -4,7 +4,29 @@ Use the product behavior in the [README](../README.md), the [changelog](../CHANG
 
 ## Automated checks
 
-`npm test` runs the dependency-free Node suite. To exercise the shipped extension against Chrome APIs, run `npm ci`, `npx playwright install chromium`, and `npm run test:browser`. The browser suite loads the unpacked extension in disposable profiles and uses local page fixtures. GitHub Actions runs both suites for PRs, pushes to main, and release tags before creating the ZIP.
+`npm test` runs the dependency-free Node suite. For browser tests and coverage, install the locked dependencies with `npm ci` and run `npx playwright install chromium`. GitHub Actions runs the ordinary suites and the coverage check on PRs, pushes to main and release tags before building the ZIP.
+
+| Command | When to use it |
+| --- | --- |
+| `npm test` | Check data rules and Chrome API interactions with controlled inputs. |
+| `npm run test:browser` | Run the source extension in disposable Chromium profiles with local page fixtures. |
+| `npm run coverage` | Run both suites against a fresh instrumented copy and enforce the full coverage requirement. |
+| `npm run coverage -- tests/tree.test.js tests/browser/sidebar.test.js` | Investigate selected files. A partial run still fails on test errors and writes to `coverage/partial/`. Only a full run checks thresholds. |
+
+### Reading the coverage report
+
+Open `coverage/full/index.html` and select a file to see uncovered source locations. The same directory contains `lcov.info`, `coverage-final.json` and `coverage-summary.json`. CI uploads it as **snark-coverage**, including on a failed coverage check.
+
+The [coverage runner](../tools/coverage.mjs) and [packager](../tools/package.mjs) share the [runtime file list](../tools/runtime-files.mjs). Istanbul starts every shipped JavaScript module at zero, including modules no test imports. It combines counters from Node, extension documents and the service worker. Each file must cover every line of executable code, statement, function and branch that Istanbul measures. The check compares counts before rounding. Tests, development tools, the feature template and static assets are outside that scope. Neither instrumentation nor reports enter the ZIP.
+
+### Writing reliable tests
+
+- Assert an observable result, including failure and cancellation paths when they matter. Use controlled doubles for worker shutdown, permission denials and failed API calls.
+- Use the [browser fixture](../tests/browser/fixture.js) for a disposable profile. Wait for UI changes with locators. Use `pollChrome(panel, predicate, arg)` for asynchronous Chrome API checks so each result is awaited before deciding whether to retry.
+- Browser collection reads live documents and workers at teardown. Use `reloadPanel(panel)` to save coverage before reloading. For self-closing UI, also exercise the action in a page that stays available for inspection, as in the [search tests](../tests/browser/search.test.js).
+- A covered line only proves it executed. Use the native checks below for real prompts, OS shortcuts and Chrome UI.
+
+### Product coverage
 
 | Product area | Automated evidence | Native or manual checks |
 | --- | --- | --- |
@@ -20,6 +42,14 @@ Use the product behavior in the [README](../README.md), the [changelog](../CHANG
 | Backups and compatibility | [Backup tests](../tests/backup.test.js) cover malformed and older backups, settings, replacement, and resetting live links. [Workflow tests](../tests/browser/workflows.test.js) cover downloading and requiring confirmation before import. [Tree tests](../tests/tree.test.js) cover migration from legacy pins. | 5 |
 | Agent folder and command engine | [Snapshot tests](../tests/agent-snapshot.test.js) cover spaces, unpinned tabs, pins, favorites, and Archive. [Agent tests](../tests/agent.test.js) cover scaffolding and preserving edits, command processing, atomicity, errors, retries, moves, archives, favorites, and undo conflicts. | 6 |
 | Extension packaging | CI validates syntax and imports, verifies the changelog entry against the manifest, runs tests, and builds the store ZIP. | 5 |
+
+### Additional regression checks
+
+- [Background commands](../tests/background.test.js) cover startup, installation, per-window shortcut routing, stale ports and failure isolation. [Group pin tests](../tests/group-pins.test.js) and [tree actions](../tests/tree-actions.test.js) check live grouping, ordering, missing tabs and folder creation after a parent disappears.
+- [Sidebar commands](../tests/browser/commands.test.js) cover appearance, order, saved URL edits, Chrome pins, split fallback, archive ages and destructive confirmations. [Panel state](../tests/browser/panel-state.test.js) covers restoration, stale actions, storage failures, concurrent edits and resizing.
+- [Drag tests](../tests/browser/drop.test.js) check drop position, rejected targets, hover switching, Archive and Favorites. Closing a tab during a drag must leave no new pin, favorite or archived tab. [Favorite tests](../tests/favorites.test.js) and [closed tab tests](../tests/archive.test.js) verify storage and matching rules.
+- [Search UI](../tests/browser/search.test.js) and [sidebar reveals](../tests/browser/reveal.test.js) check focus, keyboard and pointer selection, dismissed searches, failed picks, result highlighting and worker reconnection.
+- [Settings and agent flows](../tests/browser/agent.test.js) check backup cancellation, permission recovery, notices and partial undo. [Host tests](../tests/agent-host.test.js) and [offscreen tests](../tests/offscreen.test.js) check command delivery, clipboard errors, polling and snapshot updates. [Agent tests](../tests/agent.test.js) check retries after failed writes, switching folders and the 1,000 item limit across operations and paths.
 
 ## Native Chrome checks
 

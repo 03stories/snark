@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, site, space, folder, pin, row, seed, menu, rename, pollTree } from './fixture.js';
+import { openSnark, reloadPanel, site, space, folder, pin, row, seed, menu, rename, pollTree, pollChrome, startDrag } from './fixture.js';
 
 test('spaces adopt Chrome groups, assign unused colors, and drive tab activation', async (t) => {
   const { panel } = await openSnark(t);
@@ -18,14 +18,14 @@ test('spaces adopt Chrome groups, assign unused colors, and drive tab activation
   assert.notEqual(writing.color, 'cyan');
 
   await panel.locator('#bar').getByTitle('Chrome group', { exact: true }).click();
-  await panel.waitForFunction(async (id) => (await chrome.tabs.get(id)).active, group.tab);
+  await pollChrome(panel, async (id) => (await chrome.tabs.get(id)).active, group.tab);
   // The fixture hosts the sidebar in a regular tab. Bring it forward after checking activation.
   await panel.bringToFront();
   const groupHeader = panel.locator('.page-head').filter({ hasText: 'Chrome group' });
   await groupHeader.locator('[data-act="menu"]').dispatchEvent('click');
   await panel.locator('#menu').getByRole('button', { name: 'Rename…', exact: true }).click();
   await rename(panel, 'Renamed group');
-  await panel.waitForFunction(async (id) => (await chrome.tabGroups.get(id)).title === 'Renamed group', group.group);
+  await pollChrome(panel, async (id) => (await chrome.tabGroups.get(id)).title === 'Renamed group', group.group);
 });
 
 test('nested folders start collapsed, keep expansion on reload, and keep contents on delete', async (t) => {
@@ -36,7 +36,7 @@ test('nested folders start collapsed, keep expansion on reload, and keep content
   await menu(panel, row(panel, 'outer'), 'New folder inside');
   await rename(panel, 'Nested folder');
   await panel.locator('.folder.collapsed').filter({ hasText: 'Nested folder' }).waitFor();
-  await panel.reload();
+  await reloadPanel(panel);
   await row(panel, 'pin').waitFor();
   await menu(panel, row(panel, 'outer'), 'Delete folder (keeps its contents)');
   await pollTree(panel, 'pin', { parent: 'work' });
@@ -89,10 +89,10 @@ test('favorites open a Chrome-pinned tab and keep the saved favorite when that t
   await favorite.click();
   const tab = await opening;
   await tab.waitForURL(site + '/ref');
-  await panel.waitForFunction(async (url) => (await chrome.tabs.query({ pinned: true })).some((tab) => tab.url === url), site + '/ref');
+  await pollChrome(panel, async (url) => (await chrome.tabs.query({ pinned: true })).some((tab) => tab.url === url), site + '/ref');
   await menu(panel, favorite, 'Close tab (keep favorite)');
-  await panel.waitForFunction(async (url) => !(await chrome.tabs.query({ pinned: true })).some((tab) => tab.url === url), site + '/ref');
-  assert.equal(await favorite.count(), 1);
+  await pollChrome(panel, async (url) => !(await chrome.tabs.query({ pinned: true })).some((tab) => tab.url === url), site + '/ref');
+  await panel.locator('#favorites .fav.closed').waitFor();
   await menu(panel, favorite, 'Remove from Favorites');
   await favorite.waitFor({ state: 'detached' });
 });
@@ -103,9 +103,16 @@ test('dragging a saved pin into a folder and onto another space updates the tree
   const reference = row(panel, 'ref');
   await reference.dragTo(row(panel, 'docs'));
   await pollTree(panel, 'ref', { parent: 'docs' });
+  await reference.waitFor({ state: 'detached' });
+  assert.equal(await row(panel, 'docs').locator('.count').textContent(), '1');
   await row(panel, 'docs').click();
-  await reference.dragTo(panel.locator('#bar').getByTitle('Home', { exact: true }));
+  const home = panel.locator('#bar').getByTitle('Home', { exact: true });
+  const drag = await startDrag(panel, reference);
+  await drag.over(home);
+  assert.match(await home.getAttribute('class'), /drop-into/);
+  await drag.drop(home);
   await pollTree(panel, 'ref', { parent: 'home' });
+  await panel.locator('.page[data-space="home"] .pin[data-id="ref"]').waitFor();
 });
 
 test('moving a live pinned tab in Chrome updates its saved space', async (t) => {
@@ -126,7 +133,7 @@ test('moving a live pinned tab in Chrome updates its saved space', async (t) => 
   const newPage = context.waitForEvent('page');
   await row(panel, 'ref').click();
   await (await newPage).waitForURL(saved.url);
-  await panel.waitForFunction(async () => !!(await chrome.storage.session.get('pinLinks')).pinLinks?.ref);
+  await pollChrome(panel, async () => !!(await chrome.storage.session.get('pinLinks')).pinLinks?.ref);
   await panel.evaluate(async (groupId) => {
     const { pinLinks } = await chrome.storage.session.get('pinLinks');
     await chrome.tabs.group({ tabIds: [pinLinks.ref], groupId });
@@ -169,7 +176,7 @@ test('favorites remain in the same order across spaces', async (t) => {
   const firstButton = await first.getAttribute('data-id');
   const secondButton = await second.getAttribute('data-id');
   await second.dragTo(first);
-  await panel.waitForFunction(async (id) => (await chrome.storage.local.get('favorites')).favorites[0]?.id === id, secondButton);
+  await pollChrome(panel, async (id) => (await chrome.storage.local.get('favorites')).favorites[0]?.id === id, secondButton);
   await panel.locator('#bar').getByTitle('Home', { exact: true }).click();
   assert.deepEqual(await favorites.evaluateAll((items) => items.map((item) => item.dataset.id)), [secondButton, firstButton]);
 });
@@ -180,7 +187,7 @@ test('opening and closing all pins respects saved group order', async (t) => {
   const second = pin('second', 'docs', 'Second');
   await seed(panel, [space('work', 'Work'), folder('docs', 'work'), first, second]);
   await menu(panel, row(panel, 'docs'), 'Open all');
-  await panel.waitForFunction(async ({ first, second }) => {
+  await pollChrome(panel, async ({ first, second }) => {
     const tabs = await chrome.tabs.query({});
     const before = tabs.find((tab) => tab.url === first);
     const after = tabs.find((tab) => tab.url === second);
@@ -188,7 +195,7 @@ test('opening and closing all pins respects saved group order', async (t) => {
   }, { first: first.url, second: second.url });
 
   await menu(panel, row(panel, 'docs'), 'Close all');
-  await panel.waitForFunction(async (urls) => !(await chrome.tabs.query({})).some((tab) => urls.includes(tab.url)), [first.url, second.url]);
+  await pollChrome(panel, async (urls) => !(await chrome.tabs.query({})).some((tab) => urls.includes(tab.url)), [first.url, second.url]);
   await pollTree(panel, 'first', { parent: 'docs' });
   await pollTree(panel, 'second', { parent: 'docs' });
 });

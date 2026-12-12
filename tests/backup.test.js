@@ -8,6 +8,18 @@ test('backups accept legacy myArc exports and reject unrelated or malformed file
   assert.equal(summarize(legacy), '0 spaces, 1 pin, 0 favorites');
   assert.throws(() => parseBackup('{broken'), /valid JSON/);
   assert.throws(() => parseBackup('{"app":"Other","local":{}}'), /Snark backup/);
+  assert.throws(() => parseBackup('{"app":"Snark"}'), /Snark backup/);
+});
+
+test('backup previews count spaces separately from folders and the reserved Archive', () => {
+  const tree = [
+    { id: 'work', type: 'folder', parent: null },
+    { id: 'nested', type: 'folder', parent: 'work' },
+    { id: 'pin', type: 'pin', parent: 'nested' },
+    { id: '__archive__', type: 'folder', parent: null },
+    { id: 'put-away', type: 'pin', parent: '__archive__' },
+  ];
+  assert.equal(summarize({ local: { tree, favorites: [{ id: 'fav' }] } }), '1 space, 2 pins, 1 favorite');
 });
 
 test('backups replace saved data and settings, exclude undo history, and reset live tab links', async () => {
@@ -38,4 +50,7 @@ test('backups replace saved data and settings, exclude undo history, and reset l
   assert.deepEqual(data.local, replacement.local);
   assert.deepEqual(data.sync, replacement.sync);
   assert.deepEqual(data.session, { activeSpace: { 1: 'space' } });
+  await importData({ app: 'myArc', local: { pins: [] } });
+  assert.deepEqual(data.local, { pins: [] });
+  assert.deepEqual(data.sync, replacement.sync, 'legacy backups without settings keep previous preferences');
 });

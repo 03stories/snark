@@ -41,6 +41,64 @@ test('the Archive is never a space', () => {
   assert.ok(!T.isArchived(t, T.ARCHIVE_ID));
 });
 
+test('archive refuses roots, stale IDs and already archived items, and can lift an archived child', () => {
+  const tree = T.archiveInTree(base(), 'F', 10);
+  for (const id of ['S', T.ARCHIVE_ID, 'missing', 'F']) assert.equal(T.archiveInTree(tree, id), tree);
+  const lifted = T.archiveInTree(tree, 'b', 20);
+  assert.deepEqual(kids(lifted, T.ARCHIVE_ID), ['b', 'F']);
+  assert.equal(T.byId(lifted, 'b').from, undefined);
+  assert.equal(T.restoreInTree(lifted, 'b').to, 'S');
+  assert.throws(() => T.restoreInTree(lifted.filter((n) => !T.isSpaceRoot(n)), 'b'), /no space/);
+});
+
+test('restore can rescue a pin from a missing parent in an older tree', () => {
+  const tree = T.archiveInTree(base().filter((n) => n.id !== 'F'), 'b');
+  assert.equal(T.byId(tree, 'b').from.space, null);
+  assert.equal(T.restoreInTree(tree, 'b').to, 'S');
+});
+
+test('archiving a pin duplicated at the front of an imported Archive retains a single restorable copy', () => {
+  const old = T.archiveInTree(base(), 'a', 1);
+  const duplicate = T.byId(old, 'a');
+  const imported = [...base(), T.byId(old, T.ARCHIVE_ID), duplicate];
+  const archived = T.archiveInTree(imported, 'a', 2);
+  assert.deepEqual(archived.filter((n) => n.id === 'a'), [{ ...duplicate, archivedAt: 2 }]);
+  assert.equal(T.restoreInTree(archived, 'a').to, 'S');
+});
+
+test('archive releases live links and restores descendants even if the original folder stays archived', async () => {
+  areas.local.tree = base();
+  areas.session.pinLinks = { a: 1, b: 2 };
+  await T.archiveNode('F');
+  assert.deepEqual(areas.session.pinLinks, { a: 1 });
+  assert.equal(await T.restoreNode('b'), 'S');
+  assert.deepEqual(kids(areas.local.tree, 'S'), ['b', 'a', 'c']);
+  await T.archiveNode('c');
+  assert.deepEqual(kids(areas.local.tree, T.ARCHIVE_ID), ['c', 'F']);
+  assert.equal(await T.restoreNode('c'), 'S');
+  await T.mutate((tree) => T.moveNode(tree, 'F', 'H'));
+  await T.clearArchiveMarks('F');
+  assert.deepEqual(T.byId(areas.local.tree, 'F'), { id: 'F', type: 'folder', parent: 'H', title: 'Folder' });
+  assert.deepEqual(areas.session.pinLinks, { a: 1 });
+});
+
+test('retention expires an entire folder together, removing only its links and keeping undated closed tabs', async () => {
+  areas.local.tree = T.archiveInTree(base(), 'F', 100);
+  areas.local.archive = [{ url: 'https://legacy.test/' }];
+  areas.session.pinLinks = { a: 1, b: 2 };
+  assert.equal(await sweepArchive(24, DAY + 100), 0);
+  assert.equal(await sweepArchive(24, DAY + 101), 1);
+  assert.deepEqual(areas.session.pinLinks, { a: 1 });
+  assert.deepEqual(kids(areas.local.tree, T.ARCHIVE_ID), []);
+  assert.equal(areas.local.archive.length, 1);
+  assert.equal(sweepTree(areas.local.tree, 0).changed, false);
+});
+
+test('fresh profiles complete migration without creating an empty closed-tab list', async () => {
+  assert.equal(await sweepArchive(24), 0);
+  assert.deepEqual(areas.local, { archiveMigrated: true });
+});
+
 test('archiving records where it came from; newest first', () => {
   let t = T.archiveInTree(base(), 'a', 1);
   t = T.archiveInTree(t, 'F', 2);
