@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as S from '../core/search.js';
 import { ARCHIVE_ID } from '../core/tree.js';
+import { gather } from '../search/data.js';
+import { tabFixture } from './tab-fixture.js';
 
 const tree = [
   { id: 'home', type: 'folder', parent: null, title: 'Home', icon: '🏠' },
@@ -111,4 +113,74 @@ test('web result sends plain text, malformed URLs, and non-web schemes to Google
 test('a full typed address also finds saved matches', () => {
   assert.ok(ids('https://github.com/03stories/snark').includes('pin:gh'));
   assert.ok(ids('www.lhb.test/credits-deductions').includes('pin:irs'));
+});
+
+test('missing titles and group metadata still produce usable search labels', () => {
+  assert.deepEqual(S.entriesFrom({}), []);
+  const url = 'https://example.test/';
+  const [home, group, fav, grouped, loose, closed, action] = S.entriesFrom({
+    spaces: [spaces[0], { key: 'g:10' }],
+    favs: [{ id: 'f', url }],
+    tabs: [{ id: 3, spaceKey: 'g:10', url }, { id: 4, url }],
+    closed: [{ url }],
+    actions: [{ id: 'run', title: 'Run' }],
+  });
+  assert.equal(home.icon, '🏠');
+  assert.equal(group.title, 'Unnamed group');
+  assert.deepEqual(grouped.path, ['Unnamed group', 'Today']);
+  assert.deepEqual(loose.path, ['Not in a space', 'Today']);
+  assert.deepEqual([fav, grouped, loose, closed].map((e) => e.title), Array(4).fill(url));
+  assert.equal(action.note, '');
+});
+
+test('the current space breaks ties and a path substring can narrow the results', () => {
+  const twins = ['home', 'work'].map((spaceKey) => ({ kind: 'pin', spaceKey, title: 'Schedule' }));
+  const [hit] = S.search(twins, 'schedule', { currentSpace: 'work', limit: 1 });
+  assert.equal(hit.entry.spaceKey, 'work');
+  assert.deepEqual(ids('ookings credit'), ['pin:irs']);
+});
+
+test('search merges overlapping highlights and skips invalid offsets after Unicode folding', () => {
+  const [hit] = S.search(entries, 'git github hub');
+  assert.deepEqual(S.chunks(hit.entry.title, hit.marks), [{ text: 'GitHub', mark: true }]);
+  const [expanded] = S.search([{ kind: 'pin', title: 'Oﬃce' }], 'office');
+  assert.deepEqual(expanded.marks, []);
+  assert.deepEqual(S.chunks(expanded.entry.title), [{ text: 'Oﬃce', mark: false }]);
+  assert.deepEqual(S.chunks(null), []);
+  assert.equal(S.search([{ title: 'a long pause before c' }], 'abc').length, 0);
+});
+
+test('titleless results remain searchable by URL without bogus highlights', () => {
+  const url = 'https://example.test/';
+  const [result] = S.search([{ kind: 'web', url }], 'example');
+  assert.equal(result.entry.url, url);
+  assert.ok(Number.isFinite(result.score));
+  assert.deepEqual(result.marks, []);
+});
+
+test('search indexes only eligible tabs in the target window and discards stale pin links', async (t) => {
+  const tab = (id, groupId, extra) => ({ id, groupId, windowId: 7, title: 'Tab ' + id, ...extra });
+  const tabs = [tab(1, 10), tab(2, 10), tab(3, -1), tab(4, -1, { pinned: true }),
+    tab(5, -1, { windowId: 8 }), tab(6, 10, { pinned: true })];
+  const groupPins = { googleIcons: true, pinsAtTop: false };
+  const session = { activeSpace: { 7: 'home' }, pinLinks: { irs: 1, gh: 999, deleted: 3 } };
+  tabFixture({
+    tabs, groups: [{ id: 10, title: 'Home', color: 'blue', windowId: 7 }],
+    local: { tree }, session, sync: { features: { groupPins } },
+  });
+  t.after(() => { delete globalThis.chrome; });
+  const data = await gather(7);
+  assert.deepEqual(data.links, { irs: 1 });
+  assert.deepEqual(data.entries.filter((e) => e.kind === 'tab').map((e) => [e.id, e.path]), [
+    [2, ['🏠 Home', 'Today']], [3, ['Not in a space', 'Today']],
+  ]);
+  assert.equal(data.currentSpace, 'home');
+  assert.equal(data.useGoogle, true);
+  assert.equal(data.pinsAtTop, false);
+  groupPins.googleIcons = groupPins.pinsAtTop = null;
+  delete session.activeSpace;
+  const fallback = await gather(7);
+  assert.equal(fallback.currentSpace, null);
+  assert.equal(fallback.useGoogle, false);
+  assert.equal(fallback.pinsAtTop, true);
 });

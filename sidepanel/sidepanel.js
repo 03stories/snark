@@ -34,11 +34,9 @@ const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 // Icons: live tab icon → remembered icon → Google's favicon service (setting) → Chrome's cache. See core/favicons.js.
 const iconOpts = (liveTab) => ({ liveTab, useGoogle: state?.cfg.groupPins.googleIcons ?? false });
-const favicon = (url, liveTab = null) => FI.iconFor(url, state?.icons, iconOpts(liveTab));
-const tabIcon = (t) => favicon(t.url || '', t);
+const favicon = (url, liveTab) => FI.iconFor(url, state?.icons, iconOpts(liveTab));
 const icoImg = (url, liveTab = null, cls = 'ico') =>
   `<img class="${cls}" src="${esc(favicon(url, liveTab))}" data-page="${esc(url)}" alt="">`;
-const host = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return url; } };
 const shortUrl = (url) => String(url ?? '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
 const normalizeUrl = (v) => (/^[a-z][\w+.-]*:/i.test(v) ? v : `https://${v}`);
 const darkMq = matchMedia('(prefers-color-scheme: dark)');
@@ -184,7 +182,7 @@ async function render() {
 
   const on = state.cfg.groupPins.enabled;
   if (!on && ui.view === 'archive') ui.view = 'spaces';
-  applyView({ paint: false });
+  applyView();
   $('#off').hidden = on || ui.view !== 'spaces';
   if (on) {
     renderFavorites();
@@ -213,17 +211,19 @@ function paintView() {
 }
 
 function setView(v) {
-  if (ui.view === v) return;
+  if (!state || ui.view === v) return;
   ui.view = v;
   closeMenu();
-  if (v === 'archive' && state) $('#archive-view').innerHTML = archivePageHtml();
+  if (v === 'archive') $('#archive-view').innerHTML = archivePageHtml();
   applyView();
-  if (v === 'spaces' && state) {
+  if (v === 'spaces') {
     // the pager was hidden; put it back on the current space without animating
     const idx = Math.max(0, spaceIndex(current));
     pagesEl.scrollTo({ left: idx * pagesEl.clientWidth, behavior: 'instant' });
   }
-  if (state) { renderBar(); paintView(); applyFlash(); }
+  renderBar();
+  paintView();
+  applyFlash();
 }
 
 function renderFavorites() {
@@ -371,9 +371,6 @@ function renderBar() {
 function markBar() {
   document.querySelectorAll('#bar [data-act="goto"]').forEach((b) => b.classList.toggle('on', ui.view === 'spaces' && b.dataset.space === current));
 }
-
-const openSettings = () => setView('settings');
-const closeSettings = () => { if (ui.view === 'settings') setView('spaces'); };
 
 // ---------------------------------------------------------------- the Archive page
 function inDays(ms) {
@@ -606,7 +603,7 @@ function revealNode(id, { reason = 'reveal' } = {}) {
 }
 
 /** Show a picked search result. `open`: you pressed ↵ (the search page already opened it), not ⌘↵. */
-async function showEntry(e, { open = false } = {}) {
+async function showEntry(e, open = false) {
   await ready;
   switch (e.kind) {
     case 'pin':
@@ -923,7 +920,7 @@ function startRename(row, value, commit, { selector = '.title', allowEmpty = fal
 
 async function renameNewNode(id) {
   await render();
-  const row = document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
+  const row = id && document.querySelector(`.row[data-id="${CSS.escape(id)}"]`);
   const n = T.byId(state.tree, id);
   if (row && n) startRename(row, n.title, (v) => T.updateNode(id, { title: v }));
 }
@@ -957,7 +954,7 @@ function renameRow(row) {
 
 // ---------------------------------------------------------------- context menus
 function menuFor(row) {
-  const { kind, id } = row.dataset;
+  const { kind, id } = row?.dataset ?? {};
 
   if (kind === 'pin') {
     const p = T.byId(state.tree, id);
@@ -1148,7 +1145,7 @@ async function openInSplit(url) {
 }
 
 function moveToSpaceItems(makeRun, nodeId) {
-  const own = nodeId ? T.rootOf(state.tree, nodeId)?.id : current;
+  const own = T.rootOf(state.tree, nodeId)?.id;
   const others = state.spaces.filter((s) => s.key !== own);
   if (!others.length) return [];
   return ['-', ...others.map((s) => ({ label: `Move to ${s.title || 'Unnamed group'}`, run: makeRun(s.key) }))];
@@ -1158,7 +1155,6 @@ function closeMenu() { $('#menu')?.remove(); }
 
 function showMenu(items, x, y) {
   closeMenu();
-  if (!items.length) return;
   const m = Object.assign(document.createElement('div'), { id: 'menu' });
   for (const it of items) {
     if (it === '-') { m.append(document.createElement('hr')); continue; }
@@ -1194,7 +1190,6 @@ function showMenu(items, x, y) {
 // ---------------------------------------------------------------- clicks
 document.addEventListener('click', async (e) => {
   if (!e.target.closest('#menu')) closeMenu();
-  const act0 = e.target.closest('[data-act]')?.dataset.act;
   if (e.target.closest('#settings-body')) return;
   const actEl = e.target.closest('[data-act]');
   const row = e.target.closest('[data-kind]');
@@ -1255,15 +1250,7 @@ document.addEventListener('click', async (e) => {
         await archiveAndClose(spaceTabs(s).filter((t) => !t.active));
         return;
       }
-      case 'pin-current': {
-        const [tab] = await chrome.tabs.query({ active: true, windowId });
-        if (!tab?.url) return;
-        if (tab.groupId === -1 && current) await T.pinTabAt(tab, await rootIdFor(current), null, opts());
-        else await T.pinTab(tab, opts());
-        return;
-      }
       case 'forget': await forget(+row.dataset.idx); return;
-      case 'forget-all': await clearArchive(); return;
     }
   }
   if (!row || editing) return;
@@ -1303,7 +1290,7 @@ document.addEventListener('dblclick', (e) => {
 
 document.addEventListener('contextmenu', (e) => {
   const row = e.target.closest('[data-kind]');
-  if (!row || e.target.closest('input')) return;
+  if (e.target.closest('input')) return;
   const items = menuFor(row);
   if (!items.length) return;
   e.preventDefault();
@@ -1346,7 +1333,6 @@ function clearIndicators() {
 function dropTarget(e) {
   const src = dragSrc;
   const tree = state.tree;
-  if (src.kind === 'archived' || src.kind === 'ptab') return null;
 
   const toArchive = e.target.closest('[data-drop="archive"], [data-zone="archive"]');
   if (toArchive) {
@@ -1396,16 +1382,23 @@ function dropTarget(e) {
   if (zone && src.archived) return null; // use Restore, or drop it into a space's tree
   if (zone && (src.kind === 'pin' || src.kind === 'tab')) {
     if (zone.dataset.zone === 'today') return { el: zone, pos: 'into', zone: 'today', spaceKey: zone.dataset.space };
-    if (zone.dataset.zone === 'loose') return { el: zone, pos: 'into', zone: 'loose' };
+    // Archive was handled above. Only Today and loose tabs remain.
+    return { el: zone, pos: 'into', zone: 'loose' };
   }
   return null;
 }
 
 async function performDrop(src, tgt) {
+  // Rendering pauses during drag. Before saving a live tab, make sure it
+  // still exists, even if Chrome has already sent the removal event.
+  let live;
+  if (src.kind === 'tab' && (!tgt.zone || tgt.zone === 'archive' || tgt.zone === 'fav')) {
+    live = await chrome.tabs.get(+src.id).catch(() => null);
+    if (!live) return;
+  }
   if (tgt.zone === 'archive') {
     if (src.kind === 'tab') {
-      const tab = state.tabsById.get(+src.id);
-      if (tab) await archiveAndClose([tab]);
+      await archiveAndClose([live]);
     } else {
       await archiveItem(src.id);
     }
@@ -1413,32 +1406,24 @@ async function performDrop(src, tgt) {
   }
   if (src.archived) {
     // Dragged out of the Archive into a space: move it there and drop its archive bookkeeping.
-    const parent = tgt.spaceKey ? await rootIdFor(tgt.spaceKey) : tgt.parent;
     if (tgt.zone === 'fav') return F.addFav({ url: T.byId(state.tree, src.id)?.url, title: T.byId(state.tree, src.id)?.title }, tgt.before);
-    if (parent == null) return;
+    const parent = tgt.spaceKey ? await rootIdFor(tgt.spaceKey) : tgt.parent;
     await T.moveTo(src.id, parent, tgt.spaceKey ? null : tgt.before, opts());
     await T.clearArchiveMarks(src.id);
     return;
   }
   if (tgt.zone === 'fav') {
     if (src.kind === 'fav') return F.moveFav(src.id, tgt.before);
-    if (src.kind === 'tab') {
-      const tab = state.tabsById.get(+src.id);
-      if (tab) await F.addTabAsFav(tab, tgt.before);
-      return;
-    }
-    if (src.kind === 'pin') {
-      // Move: the pin becomes a favorite; its open tab (if any) becomes the favorite's tab.
-      const p = T.byId(state.tree, src.id);
-      const tab = await T.unpin(src.id);
-      if (tab) await F.addTabAsFav({ ...tab, url: p.url, title: p.title }, tgt.before);
-      else await F.addFav({ url: p.url, title: p.title }, tgt.before);
-    }
-    return;
+    if (src.kind === 'tab') return F.addTabAsFav(live, tgt.before);
+    // Move: the pin becomes a favorite; its open tab (if any) becomes the favorite's tab.
+    const p = T.byId(state.tree, src.id);
+    const tab = await T.unpin(src.id);
+    if (tab) return F.addTabAsFav({ ...tab, url: p.url, title: p.title }, tgt.before);
+    return F.addFav({ url: p.url, title: p.title }, tgt.before);
   }
   if (tgt.zone === 'loose') {
     if (src.kind === 'pin') await T.unpin(src.id, { ungroup: true });
-    else if (src.kind === 'tab') await chrome.tabs.ungroup(+src.id).catch(() => {});
+    else await chrome.tabs.ungroup(+src.id).catch(() => {});
     return;
   }
   if (tgt.zone === 'today') {
@@ -1455,8 +1440,7 @@ async function performDrop(src, tgt) {
   const parent = tgt.spaceKey ? await rootIdFor(tgt.spaceKey) : tgt.parent;
   const before = tgt.spaceKey ? null : tgt.before;
   if (src.kind === 'tab') {
-    const tab = state.tabsById.get(+src.id);
-    if (tab) await T.pinTabAt(tab, parent, before, opts());
+    await T.pinTabAt(live, parent, before, opts());
   } else {
     await T.moveTo(src.id, parent, before, opts());
   }
@@ -1554,7 +1538,7 @@ function connectPanel() {
   const ping = setInterval(() => { try { port.postMessage({ type: 'ping' }); } catch {} }, 20000);
   port.onMessage.addListener((msg) => {
     if (msg?.type === 'close') window.close();
-    if (msg?.type === 'reveal' && msg.entry) showEntry(msg.entry, { open: msg.open }).catch((e) => console.warn('reveal failed', e));
+    if (msg?.type === 'reveal' && msg.entry) showEntry(msg.entry, msg.open).catch((e) => console.warn('reveal failed', e));
   });
   port.onDisconnect.addListener(() => { clearInterval(ping); setTimeout(connectPanel, 200); }); // worker restarted
 }

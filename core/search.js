@@ -9,7 +9,7 @@ import * as T from './tree.js';
 
 const fold = (s) => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 const urlText = (u) => fold(u).replace(/^[a-z][\w+.-]*:\/\/(www\.)?/, '');
-const isWordChar = (c) => /[\p{L}\p{N}]/u.test(c ?? '');
+const isWordChar = (c) => /[\p{L}\p{N}]/u.test(c);
 
 /** The default action for a nonempty query. Only HTTP(S) addresses can be opened directly. */
 export function webResult(query) {
@@ -129,7 +129,7 @@ function titleMatch(t, tok) {
 
 const KIND_BONUS = { pin: 14, fav: 12, space: 10, folder: 8, tab: 5, action: 0, closed: -12 };
 
-function scoreEntry(e, tokens, { currentSpace } = {}) {
+function scoreEntry(e, tokens, currentSpace) {
   const t = fold(e.title);
   const p = fold(e.path?.join(' › '));
   const u = urlText(e.url);
@@ -187,7 +187,7 @@ export function search(entries, query, { limit = 50, currentSpace = null } = {})
   if (!tokens.length) return [];
   const hits = [];
   for (const entry of entries) {
-    const r = scoreEntry(entry, tokens, { currentSpace });
+    const r = scoreEntry(entry, tokens, currentSpace);
     if (r) hits.push({ entry, ...r });
   }
   return hits.sort((a, b) => b.score - a.score).slice(0, limit);

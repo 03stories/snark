@@ -97,12 +97,12 @@ export async function scaffold(root) {
 }
 
 // ---- state.json
-let lastStateBody = '';
+const lastStateBody = new WeakMap();
 export async function writeState(root, snapshot) {
   const body = JSON.stringify(snapshot);
-  if (body === lastStateBody) return false;
-  lastStateBody = body;
+  if (body === lastStateBody.get(root)) return false;
   await writeFile(root, 'state.json', JSON.stringify({ ...snapshot, updatedAt: new Date().toISOString() }, null, 2));
+  lastStateBody.set(root, body);
   return true;
 }
 

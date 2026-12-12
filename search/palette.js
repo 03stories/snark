@@ -3,7 +3,7 @@
 
 import * as S from '../core/search.js';
 
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const host = (url) => { try { return new URL(url).host.replace(/^www\./, ''); } catch { return ''; } };
 const KIND_LABEL = { folder: 'Folder', space: 'Space', fav: 'Favorite', tab: 'Tab', closed: 'Closed tab', action: '' };
 export const MOD = /Mac/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl+';

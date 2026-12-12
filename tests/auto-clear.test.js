@@ -1,6 +1,7 @@
 import { test, beforeEach } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
 import assert from 'node:assert/strict';
-import { run } from '../features/auto-clear.js';
+import { apply, init, onInstalled, run } from '../features/auto-clear.js';
 
 const hour = 3600_000;
 const data = {};
@@ -59,4 +60,74 @@ test('auto-clear can skip grouped tabs and can be turned off', async () => {
   data.sync.features.autoClear.enabled = false;
   await run();
   assert.deepEqual(closed, []);
+});
+
+test('startup protects old tabs until the session ages and only the cleanup alarm closes them', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  delete data.session.sessionStart;
+  let alarm;
+  chrome.alarms = { onAlarm: { addListener(fn) { alarm = fn; } } };
+  init();
+  await setImmediate();
+  assert.equal(data.session.sessionStart, now);
+  delete tabs[0].lastAccessed;
+  alarm({ name: 'autoClear' });
+  await setImmediate();
+  assert.deepEqual(closed, []);
+  now += 25 * hour;
+  alarm({ name: 'other' });
+  await setImmediate();
+  assert.deepEqual(closed, []);
+  alarm({ name: 'autoClear' });
+  await setImmediate();
+  assert.deepEqual(closed, [1, 6, 7, 8]);
+});
+
+test('the cleanup alarm is installed once, and toggling or updating resets the idle timer', async (t) => {
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const alarms = [];
+  chrome.alarms = {
+    get: async (name) => alarms.find((a) => a.name === name),
+    create: (name, options) => alarms.push({ name, ...options }),
+  };
+  const settings = () => data.sync.features.autoClear;
+  await onInstalled({ reason: 'install' });
+  assert.equal(settings().enabledAt, undefined);
+  await apply({ enabled: true });
+  const first = now;
+  now += hour;
+  await apply({ enabled: true, enabledAt: first });
+  assert.equal(settings().enabledAt, first);
+  await onInstalled({ reason: 'update' });
+  assert.equal(settings().enabledAt, now);
+  await apply({ enabled: false, enabledAt: now });
+  await apply({ enabled: false });
+  assert.equal(settings().enabledAt, null);
+  assert.deepEqual(alarms, [{ name: 'autoClear', periodInMinutes: 30 }]);
+});
+
+test('failed archive reads are retried on the next alarm even when idle cleanup is disabled', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  chrome.alarms = { get: async () => ({ name: 'autoClear' }) };
+  const cfg = { enabled: false, archiveAfter: '24' };
+  data.sync.features.autoClear = cfg;
+  data.local.archive = [{ url: 'https://old.test/', closedAt: 1 }];
+  const read = t.mock.method(chrome.storage.local, 'get', async () => { throw new Error('Read failed'); });
+  await apply(cfg);
+  await run();
+  assert.match(warn.mock.calls[0].arguments[1].message, /Read failed/);
+  assert.equal(data.local.archive.length, 1);
+  read.mock.restore();
+  await run();
+  assert.deepEqual(data.local.archive, []);
+  assert.deepEqual(closed, []);
+});
+
+test('null archive retention preserves closed tabs', async () => {
+  data.sync.features.autoClear = { enabled: false, archiveAfter: null };
+  data.local.archive = [{ url: 'https://legacy.test/', closedAt: 1 }];
+  await run();
+  assert.equal(data.local.archive.length, 1);
 });

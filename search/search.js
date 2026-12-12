@@ -41,7 +41,7 @@ async function main() {
     switch (e.kind) {
       case 'space': {
         if (e.icon) return `<span class="pal-emoji">${esc(e.icon)}</span>`;
-        const letter = (e.title || '?').trim().charAt(0).toUpperCase() || '?';
+        const letter = e.title.trim().charAt(0).toUpperCase() || '?';
         return `<span class="pal-initial" style="background:${COLORS[e.color] ?? COLORS.grey}">${esc(letter)}</span>`;
       }
       case 'folder': return e.archived ? ARCHIVE : FOLDER;

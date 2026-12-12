@@ -58,6 +58,15 @@ test('moveNode refuses to put a folder inside itself', () => {
   assert.equal(T.moveNode(t, 'F', 'F', null), t);
 });
 
+test('stale or self-referencing drop targets and missing removals leave the tree alone', () => {
+  const tree = sample();
+  assert.equal(T.moveNode(tree, 'a', 'S', 'a'), tree);
+  assert.equal(T.moveNode(tree, 'missing', 'S'), tree);
+  assert.equal(T.nextSiblingId(tree, 'missing'), null);
+  assert.equal(T.removeNode(tree, 'missing'), tree);
+  assert.deepEqual(order(T.insertNode(tree, p('last', 'S')), 'S'), ['a', 'F', 'd', 'last']);
+});
+
 test('nextSiblingId', () => {
   assert.equal(T.nextSiblingId(sample(), 'a'), 'F');
   assert.equal(T.nextSiblingId(sample(), 'd'), null);
