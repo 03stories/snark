@@ -71,7 +71,7 @@ test('search highlights a nested pin and requires a one-time ticket', async (t) 
   assert.equal(await invalid.locator('.pal-input').count(), 0);
 });
 
-test('the search overlay dims the underlying page in Chromium forced dark mode', async (t) => {
+test('the search overlay dims the underlying page in Chromium forced dark mode', { timeout: 30_000 }, async (t) => {
   const { context, panel, origin } = await openSnark(t);
   const page = await context.newPage();
   await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
@@ -108,8 +108,11 @@ test('the search overlay dims the underlying page in Chromium forced dark mode',
   assert.ok(red > 140 && red < 170 && green < 55 && blue < 40,
     `Expected the dimmed red page behind the overlay, got rgb(${red}, ${green}, ${blue})`);
 
-  await search.focus();
-  await page.keyboard.press('Escape');
+  // Escape removes the cross-origin frame. Return control to Playwright
+  // before dismissal so it never waits for a keyup on a destroyed target.
+  await search.evaluate(input => {
+    requestAnimationFrame(() => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+  });
   await page.locator('#__snark_search__').waitFor({ state: 'detached' });
 });
 
