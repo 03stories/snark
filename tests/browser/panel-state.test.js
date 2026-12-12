@@ -182,6 +182,15 @@ test('space switching tolerates tabs closing during activation and respects the 
   await panel.waitForFunction(() => events.includes('collapse 3'));
   assert.equal(await panel.evaluate(() => events.includes('collapse 1')), true);
   assert.equal(await panel.evaluate(() => events.includes('activate 41')), false);
+  // Reselecting the current group must not reactivate its already active tab.
+  await panel.evaluate(async () => {
+    window.events = [];
+    const { id: windowId } = await chrome.windows.getCurrent();
+    await window.activate({ windowId, tabId: 41 });
+  });
+  await b.click();
+  await panel.waitForFunction(() => events.includes('collapse 3'));
+  assert.deepEqual(await panel.evaluate(() => events), ['collapse 1', 'collapse 3']);
   await panel.evaluate(async () => {
     window.tabs = [];
     await chrome.storage.sync.set({ features: { groupPins: { collapseOthers: false } } });

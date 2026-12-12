@@ -146,6 +146,9 @@ test('extra Chrome pins can be activated, unpinned, added to favorites or closed
   const extra = i => panel.locator(`.extra[data-id="${ids[i]}"]`);
   await extra(0).click();
   await pollChrome(panel, async id => (await chrome.tabs.get(id)).active, ids[0]);
+  // The sidebar renders the activation after Chrome updates the tab.
+  await panel.locator(`.extra.active[data-id="${ids[0]}"]`).waitFor();
+  assert.equal(await panel.locator('.extra.active').count(), 1);
   await choose(panel, extra(0), 'Unpin from Chrome');
   await extra(0).waitFor({ state: 'detached' });
   await choose(panel, extra(1), 'Add to Favorites');
