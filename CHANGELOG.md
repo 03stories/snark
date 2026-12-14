@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.5
 
 - If a tab closes while you drag it, dropping it no longer leaves a stray pin, favorite, or Archive entry.
 - Choosing **New folder inside** after the parent was deleted in another window no longer saves an inaccessible folder.
