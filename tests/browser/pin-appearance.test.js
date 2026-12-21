@@ -21,8 +21,11 @@ test('the site menu replaces the preset and the card persists its switch and con
     siteAppearances: { [host]: { rules, pages: { '/appearance': { rules } } } },
   }), { host, rules });
 
-  const card = panel.getByRole('region', { name: 'Page appearance' });
-  const toggle = card.getByRole('switch', { name: `Site appearance for ${host}` });
+  const card = panel.getByRole('region', { name: 'Design settings' });
+  const disclosure = card.getByRole('button', { name: `Design ${host}`, exact: true });
+  const toggle = card.getByRole('switch', { name: `Apply design for ${host}` });
+  await card.getByRole('button', { name: `Design ${host}`, expanded: false }).waitFor();
+  await disclosure.click();
   await card.getByRole('button', { name: 'Customize Design', exact: true }).waitFor();
   await card.getByRole('switch', { checked: true }).waitFor();
   await toggle.click();
@@ -33,13 +36,14 @@ test('the site menu replaces the preset and the card persists its switch and con
   }, host);
   await reloadPanel(panel);
   await page.bringToFront();
+  await disclosure.click();
   await card.getByRole('switch', { checked: false }).waitFor();
   await toggle.click();
   await card.getByRole('switch', { checked: true }).waitFor();
 
-  const remove = card.getByRole('button', { name: 'Remove site look' });
+  const remove = card.getByRole('button', { name: 'Remove design' });
   await remove.click();
-  await card.getByText('Remove the site look and its page customizations?').waitFor();
+  await card.getByText(`Remove the design for ${host}?`).waitFor();
   await card.getByRole('button', { name: 'Cancel', exact: true }).click();
   await card.getByRole('switch', { checked: true }).waitFor();
   await remove.click();

@@ -214,12 +214,11 @@ async function start({ pinId, tabId, windowId, scope = 'pin' }) {
 
 async function sidebarAction(message) {
   if (message.action === 'start') return start(message);
-  if (['toggle-site', 'clear-site', 'clear-page', 'set-saved-control'].includes(message.action)) {
+  if (['toggle-site', 'clear-site', 'set-saved-control'].includes(message.action)) {
     const tab = await chrome.tabs.get(message.tabId);
     const host = appearanceHost(tab.url);
-    if (tab.windowId !== message.windowId || !host || host !== message.host
-        || (message.action === 'clear-page' && pageKey(tab.url) !== message.page)) {
-      throw new Error('The active page changed. Try again from the site appearance card.');
+    if (tab.windowId !== message.windowId || !host || host !== message.host) {
+      throw new Error('The active tab changed. Try again from the Design card.');
     }
     if (!siteAppearanceFor(await getSites(), tab.url)) return;
     if (message.action === 'toggle-site') await changeSite(host, (site) => { site.enabled = site.enabled === false; });
@@ -238,10 +237,6 @@ async function sidebarAction(message) {
       }
       await changeSite(host, () => false);
     }
-    else await changeSite(host, (site) => changePage(site, tab.url, (page) => {
-      delete page.rules;
-      delete page.draft;
-    }));
     return;
   }
   const session = await getSession();

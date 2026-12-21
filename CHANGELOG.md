@@ -4,7 +4,7 @@
 
 - The Customize Site prompt asks for creative direction and guides agents toward live inspector choices. Draft-only choices keep the selected look when you save.
 - Site looks can include switches, sliders, and dropdowns that you can tweak directly in the sidebar. The site appearance switch now shows its state visually.
-- Choose **Customize Design** from a tab or the appearance card. The agent can preview changes for the current page or the whole site, and the save button shows where the look will apply.
+- Choose **Customize Design** from a tab or the collapsed Design card. The agent handles where changes apply, and **Save design** keeps your preview.
 - Choose **Customize page** on an open pin to share a structural page inspection with your Agent folder. Snark autosaves your preview as a draft and resumes it when you return to the pinned page. Choose **Save to pin** when you’re ready to keep the look.
 
 ## 1.4.5

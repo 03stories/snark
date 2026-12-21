@@ -6,6 +6,7 @@ import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
+  '8fe6c3035bb855423068a95ecb56030e30c6516ba28d09aabeea5b712eebc5de', // AGENTS.md v18
   '352b034b01c0bece024c9873daf408161d185155bf9f590a98b54c97e7dfed8e', // AGENTS.md v17
   '1d03ea973ce1c171c411a55481d1366ea275af2531a58b6977f444f935ed6a3d', // AGENTS.md v16
   '420ae4f6a7447e149f90db9cde9bb3a89354606b587f1039363a2af5d2a383eb', // AGENTS.md v15
@@ -25,7 +26,7 @@ export const AGENTS_MD_REPLACEABLE = [
   '77eb9e716243b51b300d77cbb91fb527ba6d08d8c171be9f87476bea9a0672b5', // AGENTS.md v13
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v18. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v19. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -137,7 +138,7 @@ re-sending a command is safe.
 
 Choose the preview scope from the user's intent. Send \`"scope":"page"\` for changes to a particular
 page or layout, even if there is no saved site look yet. Send \`"scope":"site"\` for changes the user
-wants across the host. The sidebar identifies where the preview will be saved.
+wants across the host. The user clicks **Save design** for either scope.
 For a page preview, build from \`pageDraft.rules\` or \`pageRules\` when switching scope, and send only
 page overrides. Use \`siteRules\` as design context and inspect the current page for its actual markup.
 For a site preview, use \`siteDraft.rules\` or \`siteRules\` when switching and send the complete site rule list.

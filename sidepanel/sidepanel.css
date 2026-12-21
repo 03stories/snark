@@ -222,12 +222,23 @@ input.rename {
 #backup-status.err { color: #dc2626; }
 
 #appearance-editor {
-  flex: none; margin: 4px 8px 6px; padding: 9px 10px; border: 1px solid var(--line);
+  flex: none; margin: 4px 8px 6px; border: 1px solid var(--line);
   border-radius: 11px; background: var(--sheet); font-size: 12px;
 }
-.appearance-head { display: flex; align-items: center; gap: 8px; }
-.appearance-head strong { flex: none; }
-.appearance-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.design-disclosure {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px;
+  padding: 6px 10px; border-radius: 10px; text-align: left;
+}
+.design-disclosure[aria-expanded="true"] { border-radius: 10px 10px 0 0; }
+.design-host { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.design-chevron {
+  flex: none; width: 6px; height: 6px; margin: 0 3px 3px auto;
+  border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted);
+  transform: rotate(45deg);
+}
+.design-disclosure[aria-expanded="true"] .design-chevron { transform: rotate(225deg); margin-bottom: -3px; }
+.design-disclosure:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#design-details { border-top: 1px solid var(--line); padding: 7px 10px 9px; }
 .appearance-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
 .appearance-controls button { min-height: 24px; border-radius: 6px; color: var(--muted); }
 .appearance-switch {
@@ -285,7 +296,7 @@ input.rename {
 .appearance-icon { width: 24px; display: grid; place-items: center; padding: 3px; }
 .appearance-icon svg { width: 15px; height: 15px; }
 .appearance-icon:hover { color: var(--fg); background: var(--hover); }
-#appearance-editor .appearance-head + .appearance-actions { margin-top: 8px; }
+#design-details > .appearance-setting + .appearance-actions { margin-top: 6px; }
 #appearance-editor p { margin: 4px 0 8px; }
 .appearance-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .appearance-actions button { border: 1px solid var(--line); font-size: 12px; padding: 3px 7px; }

@@ -147,11 +147,11 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
    inspect specific regions and submit stylesheet previews through `inbox/`.
 3. Refine the preview in chat. The agent chooses whether the change applies to the current page or the site.
    Snark autosaves drafts and resumes them when you return. Use **Compare** to see the saved appearance,
-   **Save for this page** or **Save for site** to keep the preview at the indicated scope, or **Discard**
+   **Save design** to keep the preview, or **Discard**
    to clear the draft.
 
-The site appearance card offers a switch, any saved inspector controls, and **Customize Design** to
-continue refining the look. The trash icon asks before removing the site look and its page customizations.
+Click the **Design** card to expand it. It offers a switch, any saved inspector controls, and
+**Customize Design** to continue refining the look. The trash icon asks before removing the design.
 
 ## Copy URL
 - **⌘⇧C** copies the current tab's URL and shows a toast.

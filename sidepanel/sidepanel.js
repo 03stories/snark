@@ -967,6 +967,7 @@ function renameRow(row) {
 
 // ---------------------------------------------------------------- page appearance
 let removeSiteHost = null;
+let expandedDesignHost = null;
 let appearanceMarkup = '';
 
 function appearanceSwitch(label, checked, action, id = '', disabled = false) {
@@ -1030,48 +1031,55 @@ function renderAppearance() {
   const site = siteAppearanceFor(state.sites, active?.url);
   const page = pageAppearanceFor(site, active?.url);
   const inSession = session?.windowId === windowId && session.tabId === active?.id;
+  const host = appearanceHost(active?.url);
+  if (expandedDesignHost !== host) expandedDesignHost = null;
+  if (removeSiteHost !== host) removeSiteHost = null;
   editor.hidden = !inSession && !site?.rules && !page?.rules && !page?.draft && !site?.draft;
   if (editor.hidden) { updateAppearanceCard(editor, ''); return; }
+  const expanded = expandedDesignHost === host;
+  const header = `<button class="design-disclosure" type="button" data-act="appearance-disclose"
+      aria-expanded="${expanded}" aria-controls="design-details">
+    <strong>Design</strong><span class="design-host muted">${esc(host)}</span>
+    <span class="design-chevron" aria-hidden="true"></span>
+  </button>`;
+  if (!expanded) {
+    updateAppearanceCard(editor, `${header}<div id="design-details" hidden></div>`);
+    return;
+  }
   if (!inSession) {
-    const host = appearanceHost(active.url);
     const enabled = site.enabled !== false;
-    updateAppearanceCard(editor, `<div class="appearance-head">
-      <strong>Site appearance</strong><span class="muted">${esc(host)}</span>
+    updateAppearanceCard(editor, `${header}<div id="design-details">
+    <div class="appearance-setting">
+      <span>Apply design</span>
       <div class="appearance-controls">
-        ${appearanceSwitch(`Site appearance for ${host}`, enabled, 'appearance-toggle-site')}
-        <button class="appearance-icon" data-act="appearance-confirm-remove" aria-label="Remove site look" title="Remove site look">${DELETE_LOOK}</button>
+        ${appearanceSwitch(`Apply design for ${host}`, enabled, 'appearance-toggle-site')}
+        <button class="appearance-icon" data-act="appearance-confirm-remove" aria-label="Remove design" title="Remove design">${DELETE_LOOK}</button>
       </div>
     </div>
-    ${removeSiteHost === host ? `<p>Remove the site look and its page customizations?</p>
+    ${removeSiteHost === host ? `<p>Remove the design for ${esc(host)}?</p>
     <div class="appearance-actions">
       <button class="danger" data-act="appearance-clear-site">Remove</button>
       <button data-act="appearance-cancel-remove">Cancel</button>
     </div>` : `${renderSiteControls(site.controls, !enabled)}<div class="appearance-actions">
       <button data-act="appearance-start-design">Customize Design</button>
-      ${page?.rules ? '<button data-act="appearance-clear-page">Reset page look</button>' : ''}
-    </div>`}`);
+    </div>`}</div>`);
     return;
   }
 
   const scope = session.scope ?? 'pin';
-  const heading = 'Customize Design';
-  const saveLabel = scope === 'pin' ? 'Save to pin' : scope === 'site' ? 'Save for site' : 'Save for this page';
   let status = 'Page inspection is ready in the Agent folder.';
   if (session.rules) {
     status = `${session.previewing ? 'Previewing' : 'Showing saved look'} · Autosaved draft ${session.revision}`;
   }
-  updateAppearanceCard(editor, `<div class="appearance-head">
-    <strong>${heading}</strong><span class="muted" title="${esc(session.page)}">${esc(scope === 'site' ? appearanceHost(session.page) : shortUrl(session.page))}</span>
-  </div>
+  updateAppearanceCard(editor, `${header}<div id="design-details">
   <p role="status">${esc(status)}</p>
   ${scope === 'site' && session.rules ? renderSiteControls(session.controls) : ''}
   <div class="appearance-actions">
     <button data-act="appearance-copy">Copy agent prompt</button>
     ${session.rules ? `<button data-act="appearance-compare">${session.previewing ? 'Compare' : 'Show preview'}</button>
-    <button class="appearance-save" data-act="appearance-save">${saveLabel}</button>
-    ${scope === 'pin' ? '<button data-act="appearance-save-site">Save for site</button>' : ''}` : ''}
+    <button class="appearance-save" data-act="appearance-save">Save design</button>` : ''}
     <button data-act="appearance-discard">${session.rules ? 'Discard' : 'End session'}</button>
-  </div>`);
+  </div></div>`);
 }
 
 async function appearanceAction(action, extra = {}) {
@@ -1118,6 +1126,8 @@ async function startAppearance(tab) {
     if (!access || !await chrome.permissions.request(access)) return;
     await chrome.tabs.update(tab.id, { active: true });
     await appearanceAction('start', { tabId: tab.id, scope: 'design' });
+    expandedDesignHost = appearanceHost(tab.url);
+    scheduleRender();
   } catch (error) {
     showNotice(esc(error.message), { error: true });
   }
@@ -1131,6 +1141,13 @@ function siteAccessFor(url) {
 async function handleAppearanceClick(action) {
   try {
     const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
+    if (action === 'disclose') {
+      const host = appearanceHost(active?.url);
+      expandedDesignHost = expandedDesignHost === host ? null : host;
+      removeSiteHost = null;
+      renderAppearance();
+      return;
+    }
     if (action === 'start-design') return startAppearance(active);
     if (action === 'confirm-remove' || action === 'cancel-remove') {
       removeSiteHost = action === 'confirm-remove' ? appearanceHost(active.url) : null;
@@ -1138,11 +1155,10 @@ async function handleAppearanceClick(action) {
       $('#appearance-editor [data-act="appearance-' + (removeSiteHost ? 'cancel-remove' : 'confirm-remove') + '"]')?.focus();
       return;
     }
-    if (action === 'toggle-site' || action === 'clear-site' || action === 'clear-page') {
+    if (action === 'toggle-site' || action === 'clear-site') {
       const host = appearanceHost(active.url);
       if (action === 'clear-site' && removeSiteHost !== host) return;
-      if (action === 'clear-page' && !confirm('Remove the design changes for this page?')) return;
-      await appearanceAction(action, { tabId: active.id, host, page: pageKey(active.url) });
+      await appearanceAction(action, { tabId: active.id, host });
       removeSiteHost = null;
       return;
     }
@@ -1156,13 +1172,8 @@ async function handleAppearanceClick(action) {
       showNotice('Agent prompt copied.');
       return;
     }
-    const scope = state.appearance?.scope ?? 'pin';
-    if (action === 'save-site') {
-      if (!await chrome.permissions.request(siteAccessFor(state.appearance.page))) return;
-    }
     await appearanceAction(action);
-    if (action === 'save-site' || (action === 'save' && scope === 'site')) showNotice('Appearance saved for this site.');
-    else if (action === 'save') showNotice(scope === 'page' ? 'Appearance saved for this page.' : 'Appearance saved to pin.');
+    if (action === 'save') showNotice('Design saved.');
   } catch (error) {
     showNotice(esc(error.message), { error: true });
   }
@@ -1446,12 +1457,11 @@ document.addEventListener('click', async (e) => {
       case 'appearance-copy':
       case 'appearance-compare':
       case 'appearance-save':
-      case 'appearance-save-site':
+      case 'appearance-disclose':
       case 'appearance-start-design':
       case 'appearance-toggle-site':
       case 'appearance-confirm-remove':
       case 'appearance-cancel-remove':
-      case 'appearance-clear-page':
       case 'appearance-clear-site':
       case 'appearance-discard': await handleAppearanceClick(actEl.dataset.act.slice('appearance-'.length)); return;
       case 'arch-restore-last': hideNotice(); await restoreArchived(actEl.dataset.cmd); return;
