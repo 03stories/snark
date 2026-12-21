@@ -2,7 +2,7 @@ import * as T from '../core/tree.js';
 import {
   APPEARANCE_SESSION, SITE_APPEARANCES, appearanceControls, appearanceDraftFor, appearanceHost, checkAppearanceSelector,
   compileAppearance, hasCustomAppearance, pageAppearanceFor, pageKey, siteAppearanceFor,
-  resolveAppearanceControls, validControlValue,
+  resolveAppearanceControls, saveAppearanceControls, validControlValue,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
 
@@ -223,7 +223,9 @@ async function sidebarAction(message) {
     else if (message.action === 'set-saved-control') {
       await changeSite(host, (site) => {
         if (site.enabled === false) throw new Error('Turn the site appearance on to use its controls.');
-        site.controls = updateControlValue(site.controls, message);
+        const controls = updateControlValue(site.controls, message);
+        resolveAppearanceControls(site.rules, controls);
+        site.controls = controls;
       });
     }
     else if (message.action === 'clear-site') {
@@ -260,9 +262,11 @@ async function sidebarAction(message) {
   } else if (message.action === 'save' || message.action === 'save-site') {
     if (scope === 'site' || (scope === 'pin' && message.action === 'save-site')) {
       await changeSite(appearanceHost(session.page), (site) => {
-        site.rules = session.rules;
-        if (scope === 'site') site.controls = session.controls ?? [];
-        else delete site.controls;
+        if (scope === 'site') Object.assign(site, saveAppearanceControls(session.rules, session.controls));
+        else {
+          site.rules = session.rules;
+          delete site.controls;
+        }
         delete site.draft;
       });
       if (scope === 'pin') await clearDraft(session, scope);
@@ -287,6 +291,7 @@ function updateControlValue(controls = [], { controlId, value }) {
 }
 
 async function previewDraft(session, rules, controls) {
+  resolveAppearanceControls(rules, controls);
   const revision = session.revision + 1;
   const scope = session.scope ?? 'pin';
   const draft = { page: session.page, revision, rules, ...(scope === 'site' ? { controls } : {}) };

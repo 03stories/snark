@@ -109,7 +109,7 @@ const controlId = /^[a-z][a-z0-9-]{0,31}$/;
 
 export function validControlValue(control, value) {
   if (control.type === 'switch') return typeof value === 'boolean';
-  if (control.type === 'select') return control.options.some((option) => option.id === value);
+  if (control.type === 'select' || control.type === 'segments') return control.options.some((option) => option.id === value);
   return Number.isInteger(value) && value >= control.min && value <= control.max
     && (value - control.min) % control.step === 0;
 }
@@ -134,6 +134,33 @@ function selectOptions(control, rules) {
     return { id, label: label.trim(), value: value.trim() };
   });
   return { selector, property, options: choices };
+}
+
+function segmentOptions(control, rules) {
+  const { options, lifetime = 'site' } = control;
+  if (!['site', 'draft'].includes(lifetime) || !Array.isArray(options) || options.length < 2 || options.length > 4) {
+    throw new Error('Use two to four segmented choices and a site or draft lifetime.');
+  }
+  const ids = new Set();
+  const choices = options.map((option) => {
+    const { id, label, rules: changes } = option ?? {};
+    if (typeof id !== 'string' || !controlId.test(id) || ids.has(id)
+        || typeof label !== 'string' || !label.trim() || label.length > 24
+        || !Array.isArray(changes) || changes.length > 12) {
+      throw new Error('Each segmented choice needs a unique lowercase ID, a short label and up to twelve changes.');
+    }
+    ids.add(id);
+    return { id, label: label.trim(), rules: changes.map((change) => {
+      const selector = checkAppearanceSelector(change?.selector);
+      const base = rules.find((rule) => rule.selector === selector);
+      compileAppearance([change]);
+      if (!base || Object.keys(change.declarations).some((property) => !Object.hasOwn(base.declarations, property))) {
+        throw new Error('Segmented choices must change declarations in existing site rules.');
+      }
+      return { selector, declarations: change.declarations };
+    }) };
+  });
+  return { options: choices, lifetime };
 }
 
 export function appearanceControls(input, rules, previous = []) {
@@ -173,7 +200,9 @@ export function appearanceControls(input, rules, previous = []) {
       }) };
     } else if (type === 'select') {
       definition = { ...common, ...selectOptions(control, rules) };
-    } else throw new Error('Choose a switch, slider, or dropdown for each appearance control.');
+    } else if (type === 'segments') {
+      definition = { ...common, ...segmentOptions(control, rules) };
+    } else throw new Error('Choose a switch, slider, dropdown, or segmented control.');
 
     if (!validControlValue(definition, definition.default)) throw new Error('Use a valid default for each control.');
     const value = previous.find((entry) => entry.id === id && entry.type === type)?.value;
@@ -181,12 +210,31 @@ export function appearanceControls(input, rules, previous = []) {
   });
 }
 
+function applySegments(rules, controls) {
+  for (const control of controls) {
+    if (control.type !== 'segments') continue;
+    const option = control.options.find((entry) => entry.id === control.value);
+    for (const { selector, declarations } of option.rules) {
+      Object.assign(rules.find((rule) => rule.selector === selector).declarations, declarations);
+    }
+  }
+}
+
+export function saveAppearanceControls(rules, controls = []) {
+  const validated = appearanceControls(controls, rules, controls);
+  const saved = rules.map((rule) => ({ ...rule, declarations: { ...rule.declarations } }));
+  applySegments(saved, validated.filter((control) => control.lifetime === 'draft'));
+  return { rules: saved, controls: validated.filter((control) => control.lifetime !== 'draft') };
+}
+
 export function resolveAppearanceControls(rules, controls = []) {
   if (!controls.length) return { rules, hidden: [] };
-  const validated = appearanceControls(controls, rules, controls);
-  const resolved = rules.map((rule) => ({ ...rule, declarations: { ...rule.declarations } }));
+  const { rules: baseRules, controls: validated } = saveAppearanceControls(rules, controls);
+  applySegments(baseRules, validated);
+  const resolved = baseRules.map((rule) => ({ ...rule, declarations: { ...rule.declarations } }));
   const hidden = [];
   for (const control of validated) {
+    if (control.type === 'segments') continue;
     if (control.type === 'switch') {
       if (!control.value) hidden.push(...control.hide.map((selector) => ({ selector, declarations: { display: 'none' } })));
       continue;
@@ -197,8 +245,9 @@ export function resolveAppearanceControls(rules, controls = []) {
       continue;
     }
     for (const { selector, property } of control.scale) {
-      const base = rules.find((rule) => rule.selector === selector);
+      const base = baseRules.find((rule) => rule.selector === selector);
       const rule = resolved.find((entry) => entry.selector === selector);
+      if (!pixelValue.test(base.declarations[property])) throw new Error('A segmented choice must keep slider-bound values in pixels.');
       rule.declarations[property] = `${Math.round(parseFloat(base.declarations[property]) * control.value) / 100}px`;
     }
   }

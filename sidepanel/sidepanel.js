@@ -978,7 +978,9 @@ function appearanceSwitch(label, checked, action, id = '', disabled = false) {
 
 function renderSiteControls(controls, disabled = false) {
   if (!controls?.length) return '';
-  return `<div class="appearance-settings" role="group" aria-label="Site settings">${controls.map((control) => {
+  const ordered = [...controls.filter((control) => control.lifetime === 'draft'),
+    ...controls.filter((control) => control.lifetime !== 'draft')];
+  return `<div class="appearance-settings" role="group" aria-label="Site settings">${ordered.map((control) => {
     const { id, label, value } = control;
     if (control.type === 'switch') return `<div class="appearance-setting">
       <span>${esc(label)}</span>
@@ -991,6 +993,14 @@ function renderSiteControls(controls, disabled = false) {
           ${option.id === value ? 'selected' : ''}>${esc(option.label)}</option>`).join('')}
       </select>
     </label>`;
+    if (control.type === 'segments') return `<fieldset class="appearance-segment-setting" ${disabled ? 'disabled' : ''}>
+      <legend>${esc(label)}</legend>
+      <div class="appearance-segments">${control.options.map((option) => `<label>
+        <input type="radio" name="appearance-${esc(id)}" data-control="${esc(id)}"
+          value="${esc(option.id)}" ${option.id === value ? 'checked' : ''}>
+        <span>${esc(option.label)}</span>
+      </label>`).join('')}</div>
+    </fieldset>`;
     return `<label class="appearance-setting appearance-range">
       <span>${esc(label)}</span><output>${Number(value)}%</output>
       <input type="range" data-control="${esc(id)}" min="${Number(control.min)}" max="${Number(control.max)}"
@@ -1003,9 +1013,11 @@ function renderSiteControls(controls, disabled = false) {
 function updateAppearanceCard(editor, markup) {
   if (appearanceMarkup === markup) return;
   appearanceMarkup = markup;
-  const focus = editor.contains(document.activeElement) ? document.activeElement.dataset : {};
+  const focused = editor.contains(document.activeElement) ? document.activeElement : null;
+  const focus = focused?.dataset ?? {};
   editor.innerHTML = markup;
-  const selector = focus.control ? `[data-control="${CSS.escape(focus.control)}"]`
+  const radioValue = focused?.type === 'radio' ? `[value="${CSS.escape(focused.value)}"]` : '';
+  const selector = focus.control ? `[data-control="${CSS.escape(focus.control)}"]${radioValue}`
     : focus.act ? `[data-act="${CSS.escape(focus.act)}"]` : null;
   if (selector) editor.querySelector(selector)?.focus({ preventScroll: true });
 }
@@ -1092,7 +1104,7 @@ $('#appearance-editor').addEventListener('input', ({ target }) => {
 });
 $('#appearance-editor').addEventListener('change', ({ target }) => {
   if (target.matches('input[type="range"][data-control]')) setAppearanceControl(target, target.valueAsNumber);
-  if (target.matches('select[data-control]')) setAppearanceControl(target, target.value);
+  if (target.matches('select[data-control], input[type="radio"][data-control]')) setAppearanceControl(target, target.value);
 });
 
 async function startAppearance(pin, tab, scope = 'pin') {
@@ -1137,9 +1149,11 @@ async function handleAppearanceClick(action) {
       return;
     }
     if (action === 'copy') {
-      const { page, title } = state.appearance;
+      const { page, title, scope } = state.appearance;
       await navigator.clipboard.writeText(
-        `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent folder. Inspect a region with inspectPage when needed, then send previewAppearance commands as I describe changes. Wait for my direction before the first change. I’ll save the look from the Snark sidebar.`
+        scope === 'site'
+          ? `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent Folder. Ask what I want the site to feel like, what gets in my way, and whether I have a reference. Wait for my creative direction before previewing. Start from the page overview, then use inspectPage on the regions that matter to my direction. Send a coherent previewAppearance draft with a few inspector controls for meaningful design choices. Use draft choices to help me compare, and persistent controls for settings I’ll want to revisit. Apply clear requests and layout fixes directly. I’ll save the look from the Snark sidebar.`
+          : `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent folder. Inspect a region with inspectPage when needed, then send previewAppearance commands as I describe changes. Wait for my direction before the first change. I’ll save the look from the Snark sidebar.`
       );
       showNotice('Agent prompt copied.');
       return;
