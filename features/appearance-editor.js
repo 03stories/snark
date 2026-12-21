@@ -5,6 +5,7 @@ import {
   pageSliderBindings, resolveAppearanceControls, resolvePageAppearance, saveAppearanceControls, validControlValue,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
+import { configureYouTubeAdSkip, YOUTUBE_WATCH_PAGE } from './youtube-ad-skip.js';
 
 const APPLIED = 'pinAppearanceApplied';
 const origin = 'USER';
@@ -120,6 +121,17 @@ async function syncTab(tabId, session) {
   }
   if (!previous && !next) return false;
   await updateStylesheet(tabId, previous, next);
+  const skipAds = !!next && url === YOUTUBE_WATCH_PAGE && siteEnabled && site?.skipYouTubeAds === true;
+  if (previous?.skipAds && (!skipAds || previous.documentId !== next.documentId)) {
+    await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [previous.documentId] }, func: configureYouTubeAdSkip, args: [false, YOUTUBE_WATCH_PAGE],
+    }).catch(() => {});
+  }
+  if (skipAds) {
+    next.skipAds = !!(previous?.skipAds && previous.documentId === next.documentId) || await chrome.scripting.executeScript({
+      target: { tabId, documentIds: [next.documentId] }, func: configureYouTubeAdSkip, args: [true, YOUTUBE_WATCH_PAGE],
+    }).then(() => true, () => false);
+  }
   if (next) applied[tabId] = next;
   else delete applied[tabId];
   await chrome.storage.session.set({ [APPLIED]: applied });
@@ -217,7 +229,7 @@ async function start({ pinId, tabId, windowId, scope = 'pin' }) {
 
 async function sidebarAction(message) {
   if (message.action === 'start') return start(message);
-  if (['toggle-site', 'clear-site', 'set-saved-control'].includes(message.action)) {
+  if (['toggle-site', 'clear-site', 'set-saved-control', 'set-youtube-ad-skip'].includes(message.action)) {
     const tab = await chrome.tabs.get(message.tabId);
     const host = appearanceHost(tab.url);
     if (tab.windowId !== message.windowId || !host || host !== message.host) {
@@ -225,6 +237,15 @@ async function sidebarAction(message) {
     }
     if (!siteAppearanceFor(await getSites(), tab.url)) return;
     if (message.action === 'toggle-site') await changeSite(host, (site) => { site.enabled = site.enabled === false; });
+    else if (message.action === 'set-youtube-ad-skip') {
+      if (pageKey(tab.url) !== YOUTUBE_WATCH_PAGE || typeof message.value !== 'boolean') {
+        throw new Error('Open a YouTube video to change ad skipping.');
+      }
+      await changeSite(host, (site) => {
+        if (site.enabled === false) throw new Error('Turn the design on to use ad skipping.');
+        site.skipYouTubeAds = message.value;
+      });
+    }
     else if (message.action === 'set-saved-control') {
       await changeSite(host, (site) => {
         if (site.enabled === false) throw new Error('Turn the site appearance on to use its controls.');
