@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Enable **Auto-skip skippable ads** from the Design card anywhere on YouTube. Snark tries the native Skip button during playback and can focus it for Enter when automatic clicks have no effect.
 - A site’s text-size slider can also resize matching text and rows in individual page designs.
 - The Customize Site prompt asks for creative direction and guides agents toward live inspector choices. Draft-only choices keep the selected look when you save.
 - Site looks can include switches, sliders, and dropdowns that you can tweak directly in the sidebar. The site appearance switch now shows its state visually.

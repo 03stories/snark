@@ -1,5 +1,4 @@
 import { FEATURES } from '../features/registry.js';
-import { isYouTubePage } from '../features/youtube-ad-skip.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import {
@@ -1047,10 +1046,6 @@ function renderAppearance() {
     updateAppearanceCard(editor, `${header}<div id="design-details" hidden></div>`);
     return;
   }
-  const playback = site && isYouTubePage(active?.url) ? `<div class="appearance-settings">
-    <div class="appearance-setting"><span>Auto-skip skippable ads</span>
-      ${appearanceSwitch('Auto-skip skippable ads', site.skipYouTubeAds === true, 'appearance-set-youtube-ad-skip', '', site.enabled === false)}
-    </div></div>` : '';
   if (!inSession) {
     const enabled = site.enabled !== false;
     updateAppearanceCard(editor, `${header}<div id="design-details">
@@ -1065,7 +1060,7 @@ function renderAppearance() {
     <div class="appearance-actions">
       <button class="danger" data-act="appearance-clear-site">Remove</button>
       <button data-act="appearance-cancel-remove">Cancel</button>
-    </div>` : `${renderSiteControls(site.controls, !enabled)}${playback}<div class="appearance-actions">
+    </div>` : `${renderSiteControls(site.controls, !enabled)}<div class="appearance-actions">
       <button data-act="appearance-start-design">Customize Design</button>
     </div>`}</div>`);
     return;
@@ -1080,7 +1075,6 @@ function renderAppearance() {
   <p role="status">${esc(status)}</p>
   ${scope === 'site' && session.rules ? renderSiteControls(session.controls)
     : scope === 'page' ? renderSiteControls(site?.controls, site?.enabled === false) : ''}
-  ${playback}
   <div class="appearance-actions">
     <button data-act="appearance-copy">Copy agent prompt</button>
     ${session.rules ? `<button data-act="appearance-compare">${session.previewing ? 'Compare' : 'Show preview'}</button>
@@ -1145,7 +1139,7 @@ function siteAccessFor(url) {
   return host ? { origins: [`https://${host}/*`, `http://${host}/*`] } : null;
 }
 
-async function handleAppearanceClick(action, element) {
+async function handleAppearanceClick(action) {
   try {
     const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
     if (action === 'disclose') {
@@ -1156,11 +1150,6 @@ async function handleAppearanceClick(action, element) {
       return;
     }
     if (action === 'start-design') return startAppearance(active);
-    if (action === 'set-youtube-ad-skip') {
-      await appearanceAction(action, { tabId: active.id, host: appearanceHost(active.url),
-        value: element.getAttribute('aria-checked') !== 'true' });
-      return;
-    }
     if (action === 'confirm-remove' || action === 'cancel-remove') {
       removeSiteHost = action === 'confirm-remove' ? appearanceHost(active.url) : null;
       renderAppearance();
@@ -1472,11 +1461,10 @@ document.addEventListener('click', async (e) => {
       case 'appearance-disclose':
       case 'appearance-start-design':
       case 'appearance-toggle-site':
-      case 'appearance-set-youtube-ad-skip':
       case 'appearance-confirm-remove':
       case 'appearance-cancel-remove':
       case 'appearance-clear-site':
-      case 'appearance-discard': await handleAppearanceClick(actEl.dataset.act.slice('appearance-'.length), actEl); return;
+      case 'appearance-discard': await handleAppearanceClick(actEl.dataset.act.slice('appearance-'.length)); return;
       case 'arch-restore-last': hideNotice(); await restoreArchived(actEl.dataset.cmd); return;
       case 'import-file': $('#import-input').click(); return;
       case 'import-paste': {
