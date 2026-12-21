@@ -31,4 +31,19 @@ test('X Home pin offers a background and retains the sparkle across sidebar relo
   await menu(panel, target, 'Restore default background');
   await pollTree(panel, 'x', { background: null });
   await sparkle.waitFor({ state: 'detached' });
+
+  // A URL edit in another window can land while Chrome is asking for permission.
+  const changedUrl = 'https://example.test/';
+  await panel.evaluate((url) => {
+    chrome.permissions.request = async () => {
+      const { tree } = await chrome.storage.local.get('tree');
+      tree.find((item) => item.id === 'x').url = url;
+      await chrome.storage.local.set({ tree });
+      return true;
+    };
+  }, changedUrl);
+  await menu(panel, target, 'Use deep blue background');
+  await pollTree(panel, 'x', { url: changedUrl, background: null });
+  await target.getByText('example.test').waitFor({ state: 'attached' });
+  assert.equal(await sparkle.count(), 0);
 });
