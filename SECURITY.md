@@ -12,7 +12,7 @@ Security tab of this repository), not a public issue. Include steps to reproduce
   the current tab after you press the shortcut. **Customize page** requests optional access to the selected
   site. The packaged inspector runs in the main document's isolated world. The Agent folder receives a
   bounded structural inspection, and the browser applies validated visual CSS declarations for that session.
-  Saved styles apply to the linked tab at the pin's saved origin and path.
+  Saved styles apply to the selected pin, exact hostname, or page path within that hostname.
 - **Search page.** `search/search.html` is web-accessible so it can be shown over the page you're on.
   It renders nothing unless the background script opened it, using a one-time token, so other sites
   can't embed it to show your data.

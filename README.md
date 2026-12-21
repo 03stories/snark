@@ -151,6 +151,10 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 
 The sparkle marks saved changes. **Restore default appearance** on the pin clears its saved look.
 
+Choose **Save for site** from a pin preview to apply the look to every page on that hostname, including
+ordinary tabs. On any page of that site, **Customize this page** lets you add an autosaved override for
+that path. **Edit site look** changes the base rules for the whole site.
+
 ## Copy URL
 - **⌘⇧C** copies the current tab's URL and shows a toast.
 - Optional setting: strip tracking parameters (`utm_*`, `fbclid`, …) from copied URLs.

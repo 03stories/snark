@@ -1,16 +1,21 @@
 import * as T from '../core/tree.js';
 import {
-  APPEARANCE_SESSION, appearanceDraftFor, checkAppearanceSelector, compileAppearance, hasCustomAppearance, pageKey,
+  APPEARANCE_SESSION, SITE_APPEARANCES, appearanceDraftFor, appearanceHost, checkAppearanceSelector,
+  compileAppearance, hasCustomAppearance, pageAppearanceFor, pageKey, siteAppearanceFor,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
 
 const APPLIED = 'pinAppearanceApplied';
 const origin = 'USER';
-// Important declarations in this layer take precedence over Snark's older unlayered preset.
-const stylesheet = (rules) => `@layer snark-pin-appearance {
-${compileAppearance(rules)}
-}`;
-const noSession = 'Start Customize page from the open Snark pin, then read state.json again.';
+// Important declarations in earlier layers take precedence.
+function stylesheet({ page, pin, site }) {
+  const rules = [page, pin, site];
+  if (!rules.some((entry) => entry?.length)) return null;
+  const layers = ['snark-page-appearance', 'snark-pin-appearance', 'snark-site-appearance'];
+  return `@layer ${layers.join(', ')};\n${layers.map((layer, i) => rules[i]?.length
+    ? `@layer ${layer} {\n${compileAppearance(rules[i])}\n}` : '').join('\n')}`;
+}
+const noSession = 'Start Customize page from the Snark sidebar, then read state.json again.';
 let queue = Promise.resolve();
 
 function enqueue(work) {
@@ -21,6 +26,29 @@ function enqueue(work) {
 
 async function getSession() {
   return (await chrome.storage.session.get(APPEARANCE_SESSION))[APPEARANCE_SESSION] ?? null;
+}
+
+async function getSites() {
+  return (await chrome.storage.local.get(SITE_APPEARANCES))[SITE_APPEARANCES] ?? {};
+}
+
+async function changeSite(host, update) {
+  const sites = await getSites();
+  const site = { ...siteAppearanceFor(sites, `https://${host}`) };
+  if (update(site) === false) {
+    delete sites[host];
+    await chrome.storage.local.set({ [SITE_APPEARANCES]: sites });
+  } else await chrome.storage.local.set({ [SITE_APPEARANCES]: { ...sites, [host]: site } });
+}
+
+function changePage(site, url, update) {
+  const path = new URL(url).pathname;
+  const pages = { ...site.pages };
+  const page = { ...pages[path] };
+  update(page);
+  if (page.rules || page.draft) pages[path] = page;
+  else delete pages[path];
+  site.pages = pages;
 }
 
 async function runOnPage(tabId, args, documentId) {
@@ -40,9 +68,10 @@ function validatePin(tree, links, pinId, tabId, page) {
 }
 
 async function inspectSession(session, args) {
-  const [tab, tree, links] = await Promise.all([chrome.tabs.get(session.tabId), T.getTree(), T.getLinks()]);
-  validatePin(tree, links, session.pinId, tab.id, session.page);
+  const tab = await chrome.tabs.get(session.tabId);
   if (pageKey(tab.url) !== session.page) throw new Error('The page changed. Start Customize page again.');
+  if (session.pinId) validatePin(await T.getTree(), await T.getLinks(), session.pinId, tab.id, session.page);
+  else if (!siteAppearanceFor(await getSites(), tab.url)?.rules) throw new Error('Save a sitewide look before editing this page.');
   const { snapshot } = await runOnPage(tab.id, args, session.documentId);
   if (snapshot.page !== session.page) throw new Error('The page changed. Start Customize page again.');
   return snapshot;
@@ -61,19 +90,26 @@ async function updateStylesheet(tabId, previous, next) {
 }
 
 async function syncTab(tabId, session) {
-  const [{ [APPLIED]: applied = {} }, tree, links, tab] = await Promise.all([
-    chrome.storage.session.get(APPLIED), T.getTree(), T.getLinks(), chrome.tabs.get(tabId).catch(() => null),
+  const [{ [APPLIED]: applied = {} }, tree, links, tab, sites] = await Promise.all([
+    chrome.storage.session.get(APPLIED), T.getTree(), T.getLinks(), chrome.tabs.get(tabId).catch(() => null), getSites(),
   ]);
   const previous = applied[tabId];
   const pin = tree.find((item) => links[item.id] === tabId && hasCustomAppearance(item) && !T.isArchived(tree, item.id));
-  const page = pageKey(tab?.url);
-  const previewing = !!(page && session?.tabId === tabId && session.page === page && session.rules && session.previewing);
+  const url = pageKey(tab?.url);
+  const previewing = !!(url && session?.tabId === tabId && session.page === url && session.rules && session.previewing);
+  const site = siteAppearanceFor(sites, url);
+  const rules = {
+    pin: pin?.appearance.page === url ? pin.appearance.rules : null,
+    page: pageAppearanceFor(site, url)?.rules,
+    site: site?.rules,
+  };
+  if (previewing) rules[session.scope ?? 'pin'] = session.rules;
+  const css = stylesheet(rules);
   let next = null;
-  if (previewing) {
-    next = { documentId: session.documentId, css: stylesheet(session.rules) };
-  } else if (page && pin?.appearance.page === page) {
+  if (previewing && css) next = { documentId: session.documentId, css };
+  else if (css) {
     const { documentId, snapshot } = await runOnPage(tabId, { probe: true });
-    if (snapshot.page === page) next = { documentId, css: stylesheet(pin.appearance.rules) };
+    if (snapshot.page === url) next = { documentId, css };
   }
   if (!previous && !next) return false;
   await updateStylesheet(tabId, previous, next);
@@ -84,8 +120,9 @@ async function syncTab(tabId, session) {
 }
 
 async function reconcile(tabId) {
-  const [tree, links, { [APPLIED]: applied = {}, [APPEARANCE_SESSION]: active }, { agentFolder }] = await Promise.all([
+  const [tree, links, { [APPLIED]: applied = {}, [APPEARANCE_SESSION]: active }, { agentFolder }, sites] = await Promise.all([
     T.getTree(), T.getLinks(), chrome.storage.session.get([APPLIED, APPEARANCE_SESSION]), chrome.storage.local.get('agentFolder'),
+    getSites(),
   ]);
   let session = active ?? null;
   const ids = new Set();
@@ -95,6 +132,9 @@ async function reconcile(tabId) {
       if ((hasCustomAppearance(pin) || appearanceDraftFor(pin)) && links[pin.id] != null) ids.add(links[pin.id]);
     }
     for (const id of Object.keys(applied)) ids.add(Number(id));
+    const patterns = Object.keys(sites).filter((host) => appearanceHost(`https://${host}`) === host)
+      .map((host) => `*://${host}/*`);
+    if (patterns.length) for (const tab of await chrome.tabs.query({ url: patterns })) ids.add(tab.id);
   }
   if (session && (tabId == null || session.tabId === tabId)) {
     ids.add(session.tabId);
@@ -108,22 +148,24 @@ async function reconcile(tabId) {
   for (const id of ids) {
     if (!session && agentFolder) {
       const pin = tree.find((item) => links[item.id] === id && appearanceDraftFor(item) && !T.isArchived(tree, item.id));
-      if (pin) {
-        const tab = await chrome.tabs.get(id).catch(() => null);
-        if (tab?.active && pageKey(tab.url) === pageKey(pin.url)) {
-          session = await openSession(pin, tab).catch(() => null);
-        }
+      const tab = await chrome.tabs.get(id).catch(() => null);
+      if (tab?.active) {
+        const site = siteAppearanceFor(sites, tab.url);
+        const scope = pageAppearanceFor(site, tab.url)?.draft ? 'page' : site?.draft ? 'site' : null;
+        if (pin && pageKey(tab.url) === pageKey(pin.url)) session = await openSession(tab, 'pin', pin).catch(() => null);
+        else if (scope) session = await openSession(tab, scope, null, site).catch(() => null);
       }
     }
     await syncTab(id, session).catch(() => {});
   }
 }
 
-async function openSession(pin, tab, existing) {
+async function openSession(tab, scope, pin, site, existing) {
   const page = pageKey(tab.url);
   const { documentId, snapshot } = await runOnPage(tab.id, {});
   if (snapshot.page !== page) throw new Error('The page changed. Start Customize page again.');
-  if (existing?.documentId === documentId && existing.pinId === pin.id && existing.page === page) {
+  if (existing?.documentId === documentId && existing.pinId === (pin?.id ?? null)
+      && (existing.scope ?? 'pin') === scope && existing.page === page) {
     await chrome.storage.session.set({ [APPEARANCE_SESSION]: { ...existing, inspection: snapshot } });
     return existing;
   }
@@ -131,38 +173,50 @@ async function openSession(pin, tab, existing) {
     await chrome.storage.session.remove(APPEARANCE_SESSION);
     await syncTab(existing.tabId, null).catch(() => {});
   }
-  const draft = appearanceDraftFor(pin);
+  const target = scope === 'site' ? site : pageAppearanceFor(site, page);
+  const draft = pin ? appearanceDraftFor(pin) : target?.draft;
   const session = {
-    id: crypto.randomUUID(), windowId: tab.windowId, pinId: pin.id, tabId: tab.id, documentId, page,
-    title: pin.title, revision: draft?.revision ?? 0, ...(draft ? { rules: draft.rules } : {}),
+    id: crypto.randomUUID(), windowId: tab.windowId, pinId: pin?.id ?? null, tabId: tab.id, documentId, page, scope,
+    title: pin?.title ?? tab.title ?? page, revision: draft?.revision ?? 0, ...(draft ? { rules: draft.rules } : {}),
     inspection: snapshot, previewing: !!draft,
-    savedRules: hasCustomAppearance(pin) ? pin.appearance.rules : null,
+    savedRules: pin ? (hasCustomAppearance(pin) ? pin.appearance.rules : null) : target?.rules ?? null,
   };
   if (draft && !await syncTab(tab.id, session)) throw new Error('The page changed. Open the saved address to resume your draft.');
   await chrome.storage.session.set({ [APPEARANCE_SESSION]: session });
   return session;
 }
 
-async function start({ pinId, tabId, windowId }) {
+async function start({ pinId, tabId, windowId, scope = 'pin' }) {
   const [{ agentFolder }, tree, links, tab, existing] = await Promise.all([
     chrome.storage.local.get('agentFolder'), T.getTree(), T.getLinks(), chrome.tabs.get(tabId), getSession(),
   ]);
   if (!agentFolder) throw new Error('Connect the Agent folder in Snark settings first.');
   const page = pageKey(tab.url);
   if (tab.windowId !== windowId) throw new Error('Open the pin in this window first.');
-  const pin = validatePin(tree, links, pinId, tabId, page);
-  return openSession(pin, tab, existing);
+  const site = siteAppearanceFor(await getSites(), page);
+  if (scope === 'pin') return openSession(tab, scope, validatePin(tree, links, pinId, tabId, page), site, existing);
+  if (!site?.rules || !['site', 'page'].includes(scope)) throw new Error('Save a sitewide look before editing this page.');
+  return openSession(tab, scope, null, site, existing);
 }
 
 async function sidebarAction(message) {
   if (message.action === 'start') return start(message);
+  if (message.action === 'clear-site' || message.action === 'clear-page') {
+    const tab = await chrome.tabs.get(message.tabId);
+    const host = appearanceHost(tab.url);
+    if (tab.windowId !== message.windowId || !host || !siteAppearanceFor(await getSites(), tab.url)) return;
+    if (message.action === 'clear-site') await changeSite(host, () => false);
+    else await changeSite(host, (site) => changePage(site, tab.url, (page) => {
+      delete page.rules;
+      delete page.draft;
+    }));
+    return;
+  }
   const session = await getSession();
   if (!session || session.id !== message.sessionId || session.windowId !== message.windowId) throw new Error(noSession);
+  const scope = session.scope ?? 'pin';
   if (message.action === 'discard') {
-    if (session.rules) await T.mutate((tree) => {
-      const pin = T.byId(tree, session.pinId);
-      if (pin?.appearanceDraft?.page === session.page) delete pin.appearanceDraft;
-    });
+    if (session.rules) await clearDraft(session, scope);
     await chrome.storage.session.remove(APPEARANCE_SESSION);
     await syncTab(session.tabId, null);
     return;
@@ -173,18 +227,34 @@ async function sidebarAction(message) {
     const next = { ...session, previewing: !session.previewing };
     await syncTab(session.tabId, next);
     await chrome.storage.session.set({ [APPEARANCE_SESSION]: next });
-  } else if (message.action === 'save') {
-    await T.mutate((tree) => {
-      const pin = T.byId(tree, session.pinId);
-      if (pin?.type !== 'pin' || pageKey(pin.url) !== session.page || T.isArchived(tree, pin.id)) {
-        throw new Error('The pin changed. Open the saved page and start again.');
-      }
+  } else if (message.action === 'save' || message.action === 'save-site') {
+    if (scope === 'site' || (scope === 'pin' && message.action === 'save-site')) {
+      await changeSite(appearanceHost(session.page), (site) => {
+        site.rules = session.rules;
+        delete site.draft;
+      });
+      if (scope === 'pin') await clearDraft(session, scope);
+    } else if (scope === 'page') await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => {
+      page.rules = session.rules;
+      delete page.draft;
+    }));
+    else await T.mutate(async (tree) => {
+      const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
       pin.appearance = { page: session.page, rules: session.rules };
       if (pin.appearanceDraft?.page === session.page) delete pin.appearanceDraft;
     });
     await chrome.storage.session.remove(APPEARANCE_SESSION);
     await syncTab(session.tabId, null).catch(() => {});
   }
+}
+
+async function clearDraft(session, scope) {
+  if (scope === 'pin') await T.mutate((tree) => {
+    const pin = T.byId(tree, session.pinId);
+    if (pin?.appearanceDraft?.page === session.page) delete pin.appearanceDraft;
+  });
+  else if (scope === 'site') await changeSite(appearanceHost(session.page), (site) => { delete site.draft; });
+  else await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => { delete page.draft; }));
 }
 
 export function isAppearanceOp(op) {
@@ -209,10 +279,14 @@ export function applyAppearanceCommand(command) {
     const rules = op.rules.map(({ selector, declarations }) => ({ selector: selector.trim(), declarations }));
     const { matches } = await inspectSession(session, { rules });
     const revision = session.revision + 1;
-    await T.mutate(async (tree) => {
+    const draft = { page: session.page, revision, rules };
+    const scope = session.scope ?? 'pin';
+    if (scope === 'pin') await T.mutate(async (tree) => {
       const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
-      pin.appearanceDraft = { page: session.page, revision, rules };
+      pin.appearanceDraft = draft;
     });
+    else if (scope === 'site') await changeSite(appearanceHost(session.page), (site) => { site.draft = draft; });
+    else await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => { page.draft = draft; }));
     const next = { ...session, rules, revision, previewing: true };
     next.previewing = await syncTab(session.tabId, next).catch(() => false);
     await chrome.storage.session.set({ [APPEARANCE_SESSION]: next });
@@ -236,7 +310,7 @@ export function init() {
   chrome.tabs.onRemoved.addListener(schedule);
   chrome.tabs.onActivated.addListener(({ tabId }) => schedule(tabId));
   chrome.storage.onChanged.addListener((changes, area) => {
-    if ((area === 'local' && changes.tree) || (area === 'session' && changes.pinLinks)) schedule();
+    if ((area === 'local' && (changes.tree || changes[SITE_APPEARANCES])) || (area === 'session' && changes.pinLinks)) schedule();
     if (area === 'local' && changes.agentFolder) {
       enqueue(async () => {
         const session = await getSession();

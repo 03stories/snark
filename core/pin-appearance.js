@@ -13,6 +13,7 @@ export function hasDeepBlue(pin) {
 }
 
 export const APPEARANCE_SESSION = 'pinAppearanceSession';
+export const SITE_APPEARANCES = 'siteAppearances';
 
 export function pageKey(value) {
   if (!URL.canParse(value)) return null;
@@ -24,6 +25,19 @@ export function accessFor(value) {
   if (!pageKey(value)) return null;
   const { protocol, hostname } = new URL(value);
   return { origins: [`${protocol}//${hostname}/*`] };
+}
+
+export function appearanceHost(value) {
+  return pageKey(value) ? new URL(value).hostname : null;
+}
+
+export function siteAppearanceFor(sites, value) {
+  const host = appearanceHost(value);
+  return host && sites && Object.hasOwn(sites, host) ? sites[host] : null;
+}
+
+export function pageAppearanceFor(site, value) {
+  return pageKey(value) ? site?.pages?.[new URL(value).pathname] : null;
 }
 
 export function hasCustomAppearance(pin) {

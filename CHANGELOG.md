@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Save a look for the whole site, then refine individual pages with their own autosaved drafts.
 - Choose **Customize page** on an open pin to share a structural page inspection with your Agent folder. Snark autosaves your preview as a draft and resumes it when you return to the pinned page. Choose **Save to pin** when you’re ready to keep the look.
 
 - Give a Snark pin for X Home a deep blue background from its menu or Agent folder. Allow access to X when Chrome asks. A small sparkle marks the customized pin.

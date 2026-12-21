@@ -17,9 +17,10 @@ export const AGENTS_MD_REPLACEABLE = [
   '8c83ea031f5c5a62d2bc1edc0fcd477c470a955c9a36346fdc7bfdb2712aa712', // AGENTS.md v9
   '2b61024bf8e008f83b8000726e43841fb7150eafb878edbb39c88ec3991bb299', // AGENTS.md v10
   '0b0dc826ff7fe81a9c1fdfe5fc3485c4ce272c1cc6213eed260ff71975652852', // AGENTS.md v11
+  'e65773a543056c86fcdbe89f3ea272c03707c2443c6a6843730d82b5902b676c', // AGENTS.md v12
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v12. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v13. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -122,7 +123,12 @@ re-sending a command is safe.
    Revise selectors with zero matches using the inspection results. Use one appearance operation per file.
    Snark autosaves each accepted preview as a draft on the pin. When the user returns to the pinned
    page, read the current session ID and revision again before issuing a command. The user can
-   compare with the saved look, discard the draft, or choose Save to pin to keep it as the saved look.
+   compare with the saved look, discard the draft, or save it to the pin, site, or page.
+
+For an existing site look, the user can choose **Customize this page** or **Edit site look** in Snark.
+Review the session scope before previewing. For a page session, send only page-specific overrides in
+the rule list. Snark applies those overrides over the siteRules in the snapshot. For a site session,
+send the complete sitewide rule list as usual.
 
 ### Ops
 

@@ -2,7 +2,8 @@ import { FEATURES } from '../features/registry.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import {
-  APPEARANCE_SESSION, DEEP_BLUE, X_ACCESS, accessFor, appearanceDraftFor, hasCustomAppearance, hasDeepBlue, isXHome, pageKey,
+  APPEARANCE_SESSION, SITE_APPEARANCES, DEEP_BLUE, X_ACCESS, accessFor, appearanceDraftFor, appearanceHost,
+  hasCustomAppearance, hasDeepBlue, isXHome, pageAppearanceFor, pageKey, siteAppearanceFor,
 } from '../core/pin-appearance.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
@@ -68,9 +69,10 @@ function toggleFolder(key) {
 
 // ---------------------------------------------------------------- data
 async function load() {
-  const [tree, links, tabs, groups, cfg, archive, favs, favLinks, icons, appearance] = await Promise.all([
+  const [tree, links, tabs, groups, cfg, archive, favs, favLinks, icons, appearance, siteData] = await Promise.all([
     T.getTree(), T.getLinks(), chrome.tabs.query({}), chrome.tabGroups.query({ windowId }), getAll(), getArchive(),
     F.getFavs(), F.getFavLinks(), FI.getIconCache(), chrome.storage.session.get(APPEARANCE_SESSION),
+    chrome.storage.local.get(SITE_APPEARANCES),
   ]);
   const tabsById = new Map(tabs.map((t) => [t.id, t]));
 
@@ -118,7 +120,8 @@ async function load() {
     ...(spaces.length ? spaces : [{ key: '', empty: true, title: '', color: 'grey', root: { theme: 'slate' } }]),
   ];
 
-  return { tree, links: live, linked, tabs, tabsById, groups, cfg, archive, spaces, spaceMap, pages, favs, favTabs, extraPinned, icons, appearance: appearance[APPEARANCE_SESSION] };
+  return { tree, links: live, linked, tabs, tabsById, groups, cfg, archive, spaces, spaceMap, pages, favs, favTabs,
+    extraPinned, icons, appearance: appearance[APPEARANCE_SESSION], sites: siteData[SITE_APPEARANCES] };
 }
 
 const opts = () => ({ windowId, pinsAtTop: state?.cfg.groupPins.pinsAtTop ?? true });
@@ -336,7 +339,7 @@ function pinHtml(p, depth) {
           ? `<button type="button" class="pin-saved" data-act="open-pinned-url" title="Go to pinned URL · ${esc(p.title)}&#10;${esc(shortUrl(p.url))}" aria-label="Go to pinned URL for ${esc(p.title)}">${savedLabel}</button>`
           : `<span class="pin-saved">${savedLabel}</span>`}
       </span>
-      ${hasCustomAppearance(p) || hasDeepBlue(p) ? APPEARANCE : ''}
+      ${hasCustomAppearance(p) || hasDeepBlue(p) || siteAppearanceFor(state.sites, p.url)?.rules ? APPEARANCE : ''}
       ${drifted ? `<span class="pin-divider" aria-hidden="true">${CHEV}</span>
         <button type="button" class="pin-current" title="${currentTitle}">${currentTitle}</button>` : ''}
     </div>
@@ -962,21 +965,41 @@ function renameRow(row) {
 function renderAppearance() {
   const editor = $('#appearance-editor');
   const session = state.appearance;
-  editor.hidden = !session || session.windowId !== windowId;
+  const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
+  const site = siteAppearanceFor(state.sites, active?.url);
+  const inSession = session?.windowId === windowId && session.tabId === active?.id;
+  editor.hidden = !inSession && !site?.rules;
   if (editor.hidden) { editor.replaceChildren(); return; }
+  if (!inSession) {
+    const page = pageAppearanceFor(site, active.url);
+    editor.innerHTML = `<div class="appearance-head">
+      <strong>Site appearance</strong><span class="muted">${esc(appearanceHost(active.url))}</span>
+    </div>
+    <div class="appearance-actions">
+      <button data-act="appearance-start-page">${page?.draft ? 'Resume page draft' : 'Customize this page'}</button>
+      <button data-act="appearance-start-site">${site.draft ? 'Resume site draft' : 'Edit site look'}</button>
+      ${page?.rules ? '<button data-act="appearance-clear-page">Reset page look</button>' : ''}
+      <button data-act="appearance-clear-site">Remove site look</button>
+    </div>`;
+    return;
+  }
 
+  const scope = session.scope ?? 'pin';
+  const heading = scope === 'site' ? 'Customize site' : 'Customize page';
+  const saveLabel = scope === 'pin' ? 'Save to pin' : scope === 'site' ? 'Save for site' : 'Save for this page';
   let status = 'Page inspection is ready in the Agent folder.';
   if (session.rules) {
     status = `${session.previewing ? 'Previewing' : 'Showing saved look'} · Autosaved draft ${session.revision}`;
   }
   editor.innerHTML = `<div class="appearance-head">
-    <strong>Customize page</strong><span class="muted" title="${esc(session.page)}">${esc(shortUrl(session.page))}</span>
+    <strong>${heading}</strong><span class="muted" title="${esc(session.page)}">${esc(scope === 'site' ? appearanceHost(session.page) : shortUrl(session.page))}</span>
   </div>
   <p role="status">${esc(status)}</p>
   <div class="appearance-actions">
     <button data-act="appearance-copy">Copy agent prompt</button>
     ${session.rules ? `<button data-act="appearance-compare">${session.previewing ? 'Compare' : 'Show preview'}</button>
-    <button class="appearance-save" data-act="appearance-save">Save to pin</button>` : ''}
+    <button class="appearance-save" data-act="appearance-save">${saveLabel}</button>
+    ${scope === 'pin' ? '<button data-act="appearance-save-site">Save for site</button>' : ''}` : ''}
     <button data-act="appearance-discard">${session.rules ? 'Discard' : 'End session'}</button>
   </div>`;
 }
@@ -988,16 +1011,16 @@ async function appearanceAction(action, extra = {}) {
   if (!result?.ok) throw new Error(result?.error ?? 'Snark could not update the page preview.');
 }
 
-async function startAppearance(pin, tab) {
+async function startAppearance(pin, tab, scope = 'pin') {
   try {
     if (agent.status !== 'ok') {
       setView('settings');
       showNotice('Connect the Agent folder to customize this page.', { error: true });
       return;
     }
-    if (!await chrome.permissions.request(accessFor(pin.url))) return;
+    if (!await chrome.permissions.request(accessFor(tab.url))) return;
     await chrome.tabs.update(tab.id, { active: true });
-    await appearanceAction('start', { pinId: pin.id, tabId: tab.id });
+    await appearanceAction('start', { pinId: pin?.id ?? null, tabId: tab.id, scope });
   } catch (error) {
     showNotice(esc(error.message), { error: true });
   }
@@ -1005,6 +1028,16 @@ async function startAppearance(pin, tab) {
 
 async function handleAppearanceClick(action) {
   try {
+    const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
+    if (action === 'start-page' || action === 'start-site') {
+      return startAppearance(null, active, action === 'start-page' ? 'page' : 'site');
+    }
+    if (action === 'clear-site' || action === 'clear-page') {
+      const message = action === 'clear-site'
+        ? 'Remove the sitewide appearance and its page customizations?' : 'Reset this page to the sitewide appearance?';
+      if (confirm(message)) await appearanceAction(action, { tabId: active.id });
+      return;
+    }
     if (action === 'copy') {
       const { page, title } = state.appearance;
       await navigator.clipboard.writeText(
@@ -1013,8 +1046,14 @@ async function handleAppearanceClick(action) {
       showNotice('Agent prompt copied.');
       return;
     }
+    const scope = state.appearance?.scope ?? 'pin';
+    if (action === 'save-site') {
+      const host = appearanceHost(state.appearance.page);
+      if (!await chrome.permissions.request({ origins: [`https://${host}/*`, `http://${host}/*`] })) return;
+    }
     await appearanceAction(action);
-    if (action === 'save') showNotice('Appearance saved to pin.');
+    if (action === 'save-site' || (action === 'save' && scope === 'site')) showNotice('Appearance saved for this site.');
+    else if (action === 'save') showNotice(scope === 'page' ? 'Appearance saved for this page.' : 'Appearance saved to pin.');
   } catch (error) {
     showNotice(esc(error.message), { error: true });
   }
@@ -1303,6 +1342,11 @@ document.addEventListener('click', async (e) => {
       case 'appearance-copy':
       case 'appearance-compare':
       case 'appearance-save':
+      case 'appearance-save-site':
+      case 'appearance-start-page':
+      case 'appearance-start-site':
+      case 'appearance-clear-page':
+      case 'appearance-clear-site':
       case 'appearance-discard': await handleAppearanceClick(actEl.dataset.act.slice('appearance-'.length)); return;
       case 'arch-restore-last': hideNotice(); await restoreArchived(actEl.dataset.cmd); return;
       case 'import-file': $('#import-input').click(); return;
@@ -1606,7 +1650,7 @@ document.addEventListener('dragend', () => {
 
 // ---------------------------------------------------------------- live updates
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'sync' || (area === 'local' && (changes.tree || changes.archive || changes.favorites || changes.favicons)) || (area === 'session' && (changes.pinLinks || changes.favLinks || changes[APPEARANCE_SESSION]))) scheduleRender();
+  if (area === 'sync' || (area === 'local' && (changes.tree || changes.archive || changes.favorites || changes.favicons || changes[SITE_APPEARANCES])) || (area === 'session' && (changes.pinLinks || changes.favLinks || changes[APPEARANCE_SESSION]))) scheduleRender();
 });
 for (const ev of ['onUpdated', 'onRemoved', 'onCreated', 'onMoved', 'onAttached', 'onDetached']) {
   chrome.tabs[ev].addListener(scheduleRender);
