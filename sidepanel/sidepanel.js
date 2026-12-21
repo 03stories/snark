@@ -2,8 +2,8 @@ import { FEATURES } from '../features/registry.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import {
-  APPEARANCE_SESSION, SITE_APPEARANCES, DEEP_BLUE, X_ACCESS, accessFor, appearanceDraftFor, appearanceHost,
-  hasCustomAppearance, hasDeepBlue, isXHome, pageAppearanceFor, pageKey, siteAppearanceFor,
+  APPEARANCE_SESSION, SITE_APPEARANCES, accessFor, appearanceHost,
+  hasCustomAppearance, hasDeepBlue, pageAppearanceFor, pageKey, siteAppearanceFor,
 } from '../core/pin-appearance.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
@@ -28,6 +28,7 @@ const ARCHIVE_OPTS = [['0', 'Never'], ['24', '1 day'], ['168', '1 week'], ['720'
 const ARCHIVE = `<svg viewBox="0 0 16 16"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 const SEARCH = `<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
 const APPEARANCE = `<svg class="pin-appearance" viewBox="0 0 16 16" role="img" aria-label="Custom appearance"><title>Custom page appearance</title><path fill="currentColor" d="M8 0.75 9.8 6.2l5.45 1.8L9.8 9.8 8 15.25 6.2 9.8 0.75 8 6.2 6.2Z"/></svg>`;
+const DELETE_LOOK = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M6 4.5V2.7h4v1.8M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4"/></svg>`;
 const MOD = /Mac/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl+';
 // Search and Settings sit at the right of whatever header is on screen (space, Archive, Settings).
 const headTools = () => `<span class="head-tools">
@@ -330,6 +331,8 @@ function pinHtml(p, depth) {
   const active = open && tab.active && tab.windowId === windowId;
   const currentTitle = drifted ? esc(tab.title || shortUrl(tab.url)) : '';
   const savedLabel = `${icoImg(p.url, tab)}<span>${esc(p.title)}</span>`;
+  const site = siteAppearanceFor(state.sites, p.url);
+  const styled = hasCustomAppearance(p) || (site?.rules ? site.enabled !== false : hasDeepBlue(p));
   const noteHtml = p.note ? `<span class="note">${esc(p.note)}</span>` : '';
   return `<div class="row pin ${open ? 'open' : 'closed'}${drifted ? ' drifted' : ''}${active ? ' active' : ''}"
        data-kind="pin" data-id="${p.id}" draggable="true" style="--d:${depth}">
@@ -339,7 +342,7 @@ function pinHtml(p, depth) {
           ? `<button type="button" class="pin-saved" data-act="open-pinned-url" title="Go to pinned URL · ${esc(p.title)}&#10;${esc(shortUrl(p.url))}" aria-label="Go to pinned URL for ${esc(p.title)}">${savedLabel}</button>`
           : `<span class="pin-saved">${savedLabel}</span>`}
       </span>
-      ${hasCustomAppearance(p) || hasDeepBlue(p) || siteAppearanceFor(state.sites, p.url)?.rules ? APPEARANCE : ''}
+      ${styled ? APPEARANCE : ''}
       ${drifted ? `<span class="pin-divider" aria-hidden="true">${CHEV}</span>
         <button type="button" class="pin-current" title="${currentTitle}">${currentTitle}</button>` : ''}
     </div>
@@ -962,6 +965,8 @@ function renameRow(row) {
 }
 
 // ---------------------------------------------------------------- page appearance
+let removeSiteHost = null;
+
 function renderAppearance() {
   const editor = $('#appearance-editor');
   const session = state.appearance;
@@ -972,15 +977,24 @@ function renderAppearance() {
   if (editor.hidden) { editor.replaceChildren(); return; }
   if (!inSession) {
     const page = pageAppearanceFor(site, active.url);
+    const host = appearanceHost(active.url);
+    const enabled = site.enabled !== false;
     editor.innerHTML = `<div class="appearance-head">
-      <strong>Site appearance</strong><span class="muted">${esc(appearanceHost(active.url))}</span>
+      <strong>Site appearance</strong><span class="muted">${esc(host)}</span>
+      <div class="appearance-controls">
+        <button class="appearance-toggle" role="switch" aria-checked="${enabled}" aria-label="Site appearance for ${esc(host)}" data-act="appearance-toggle-site">${enabled ? 'On' : 'Off'}</button>
+        <button class="appearance-icon" data-act="appearance-confirm-remove" aria-label="Remove site look" title="Remove site look">${DELETE_LOOK}</button>
+      </div>
     </div>
+    ${removeSiteHost === host ? `<p>Remove the site look and its page customizations?</p>
     <div class="appearance-actions">
-      <button data-act="appearance-start-page">${page?.draft ? 'Resume page draft' : 'Customize this page'}</button>
+      <button class="danger" data-act="appearance-clear-site">Remove</button>
+      <button data-act="appearance-cancel-remove">Cancel</button>
+    </div>` : `<div class="appearance-actions">
+      <button data-act="appearance-start-page">${page?.draft ? 'Resume page draft' : 'Customize page'}</button>
       <button data-act="appearance-start-site">${site.draft ? 'Resume site draft' : 'Edit site look'}</button>
       ${page?.rules ? '<button data-act="appearance-clear-page">Reset page look</button>' : ''}
-      <button data-act="appearance-clear-site">Remove site look</button>
-    </div>`;
+    </div>`}`;
     return;
   }
 
@@ -1018,12 +1032,18 @@ async function startAppearance(pin, tab, scope = 'pin') {
       showNotice('Connect the Agent folder to customize this page.', { error: true });
       return;
     }
-    if (!await chrome.permissions.request(accessFor(tab.url))) return;
+    const access = scope === 'site' ? siteAccessFor(tab.url) : accessFor(tab.url);
+    if (!access || !await chrome.permissions.request(access)) return;
     await chrome.tabs.update(tab.id, { active: true });
     await appearanceAction('start', { pinId: pin?.id ?? null, tabId: tab.id, scope });
   } catch (error) {
     showNotice(esc(error.message), { error: true });
   }
+}
+
+function siteAccessFor(url) {
+  const host = appearanceHost(url);
+  return host ? { origins: [`https://${host}/*`, `http://${host}/*`] } : null;
 }
 
 async function handleAppearanceClick(action) {
@@ -1032,10 +1052,18 @@ async function handleAppearanceClick(action) {
     if (action === 'start-page' || action === 'start-site') {
       return startAppearance(null, active, action === 'start-page' ? 'page' : 'site');
     }
-    if (action === 'clear-site' || action === 'clear-page') {
-      const message = action === 'clear-site'
-        ? 'Remove the sitewide appearance and its page customizations?' : 'Reset this page to the sitewide appearance?';
-      if (confirm(message)) await appearanceAction(action, { tabId: active.id });
+    if (action === 'confirm-remove' || action === 'cancel-remove') {
+      removeSiteHost = action === 'confirm-remove' ? appearanceHost(active.url) : null;
+      renderAppearance();
+      $('#appearance-editor [data-act="appearance-' + (removeSiteHost ? 'cancel-remove' : 'confirm-remove') + '"]')?.focus();
+      return;
+    }
+    if (action === 'toggle-site' || action === 'clear-site' || action === 'clear-page') {
+      const host = appearanceHost(active.url);
+      if (action === 'clear-site' && removeSiteHost !== host) return;
+      if (action === 'clear-page' && !confirm('Reset this page to the sitewide appearance?')) return;
+      await appearanceAction(action, { tabId: active.id, host, page: pageKey(active.url) });
+      removeSiteHost = null;
       return;
     }
     if (action === 'copy') {
@@ -1048,8 +1076,7 @@ async function handleAppearanceClick(action) {
     }
     const scope = state.appearance?.scope ?? 'pin';
     if (action === 'save-site') {
-      const host = appearanceHost(state.appearance.page);
-      if (!await chrome.permissions.request({ origins: [`https://${host}/*`, `http://${host}/*`] })) return;
+      if (!await chrome.permissions.request(siteAccessFor(state.appearance.page))) return;
     }
     await appearanceAction(action);
     if (action === 'save-site' || (action === 'save' && scope === 'site')) showNotice('Appearance saved for this site.');
@@ -1060,16 +1087,21 @@ async function handleAppearanceClick(action) {
 }
 
 // ---------------------------------------------------------------- context menus
-async function applyDeepBlue(id) {
-  try {
-    if (!await chrome.permissions.request(X_ACCESS)) return;
-    await T.mutate((tree) => {
-      const pin = T.byId(tree, id);
-      if (pin?.type === 'pin' && isXHome(pin.url)) pin.background = DEEP_BLUE;
-    });
-  } catch {
-    showNotice('Could not apply the deep blue background.', { error: true });
-  }
+function appearanceMenuItems(tab, pin) {
+  const url = tab?.url ?? pin?.url;
+  if (!appearanceHost(url)) return [];
+  const available = !!tab && tab.windowId === windowId && !!appearanceHost(tab.url);
+  const site = siteAppearanceFor(state.sites, url);
+  const pageScope = site?.rules ? 'page' : 'pin';
+  return [
+    { label: 'Customize Site', disabled: !available, run: () => startAppearance(null, tab, 'site') },
+    ...(site?.rules || pin ? [{
+      label: 'Customize page',
+      disabled: !available || (pageScope === 'pin' && pageKey(tab?.url) !== pageKey(pin.url)),
+      run: () => startAppearance(pageScope === 'pin' ? pin : null, tab, pageScope),
+    }] : []),
+    '-',
+  ];
 }
 
 function menuFor(row) {
@@ -1081,22 +1113,15 @@ function menuFor(row) {
     const open = !!tab;
     const drifted = open && tab.url !== p.url;
     return [
+      ...appearanceMenuItems(tab, p),
       ...openCopyItems(p.url, tab),
       '-',
       { label: 'Rename…', run: () => renameRow(row) },
       { label: 'Replace pinned URL with current page', disabled: !drifted, run: () => T.setPinUrlToCurrent(id) },
       { label: 'Edit pinned URL…', run: () => startRename(row, p.url, (v) => T.updateNode(id, { url: normalizeUrl(v) }), { selector: '.sub' }) },
       { label: 'Go back to pinned URL', disabled: !drifted, run: () => T.resetPin(id) },
-      ...(pageKey(p.url) ? [{
-        label: appearanceDraftFor(p) ? 'Resume page draft…' : 'Customize page…',
-        disabled: !tab || tab.windowId !== windowId || pageKey(tab.url) !== pageKey(p.url),
-        run: () => startAppearance(p, tab),
-      }] : []),
-      ...(isXHome(p.url) && !hasCustomAppearance(p) ? [{ label: 'Use deep blue background', run: () => applyDeepBlue(id) }] : []),
-      ...(hasCustomAppearance(p) ? [{
+      ...(hasCustomAppearance(p) || hasDeepBlue(p) ? [{
         label: 'Restore default appearance', run: () => T.updateNode(id, { appearance: null, background: null }),
-      }] : hasDeepBlue(p) ? [{
-        label: 'Restore default background', run: () => T.updateNode(id, { background: null }),
       }] : []),
       { label: 'Add to Favorites', run: () => F.addFav({ url: p.url, title: p.title }) },
       ...moveToSpaceItems((key) => async () => T.moveTo(id, await rootIdFor(key), null, opts()), id),
@@ -1185,6 +1210,7 @@ function menuFor(row) {
     const own = state.spaces.find((s) => s.group && s.group.id === t.groupId);
     const pinTarget = own ?? here;
     return [
+      ...appearanceMenuItems(t),
       ...openCopyItems(t.url, t),
       '-',
       pinTarget
@@ -1345,6 +1371,9 @@ document.addEventListener('click', async (e) => {
       case 'appearance-save-site':
       case 'appearance-start-page':
       case 'appearance-start-site':
+      case 'appearance-toggle-site':
+      case 'appearance-confirm-remove':
+      case 'appearance-cancel-remove':
       case 'appearance-clear-page':
       case 'appearance-clear-site':
       case 'appearance-discard': await handleAppearanceClick(actEl.dataset.act.slice('appearance-'.length)); return;

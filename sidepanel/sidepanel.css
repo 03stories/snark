@@ -228,6 +228,14 @@ input.rename {
 .appearance-head { display: flex; align-items: baseline; gap: 8px; }
 .appearance-head strong { flex: none; }
 .appearance-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appearance-controls { display: flex; align-items: center; gap: 4px; margin-left: auto; flex: none; }
+.appearance-controls button { min-height: 24px; border-radius: 6px; color: var(--muted); }
+.appearance-toggle { min-width: 34px; border: 1px solid var(--line); font-size: 11px; }
+.appearance-toggle[aria-checked="true"] { color: var(--accent); background: var(--row-active); }
+.appearance-icon { width: 24px; display: grid; place-items: center; padding: 3px; }
+.appearance-icon svg { width: 15px; height: 15px; }
+.appearance-icon:hover { color: var(--fg); background: var(--hover); }
+#appearance-editor .appearance-head + .appearance-actions { margin-top: 8px; }
 #appearance-editor p { margin: 4px 0 8px; }
 .appearance-actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .appearance-actions button { border: 1px solid var(--line); font-size: 12px; padding: 3px 7px; }

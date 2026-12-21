@@ -71,7 +71,9 @@ async function inspectSession(session, args) {
   const tab = await chrome.tabs.get(session.tabId);
   if (pageKey(tab.url) !== session.page) throw new Error('The page changed. Start Customize page again.');
   if (session.pinId) validatePin(await T.getTree(), await T.getLinks(), session.pinId, tab.id, session.page);
-  else if (!siteAppearanceFor(await getSites(), tab.url)?.rules) throw new Error('Save a sitewide look before editing this page.');
+  else if (session.scope === 'page' && !siteAppearanceFor(await getSites(), tab.url)?.rules) {
+    throw new Error('Save a sitewide look before editing this page.');
+  }
   const { snapshot } = await runOnPage(tab.id, args, session.documentId);
   if (snapshot.page !== session.page) throw new Error('The page changed. Start Customize page again.');
   return snapshot;
@@ -98,10 +100,11 @@ async function syncTab(tabId, session) {
   const url = pageKey(tab?.url);
   const previewing = !!(url && session?.tabId === tabId && session.page === url && session.rules && session.previewing);
   const site = siteAppearanceFor(sites, url);
+  const siteEnabled = site?.enabled !== false;
   const rules = {
     pin: pin?.appearance.page === url ? pin.appearance.rules : null,
-    page: pageAppearanceFor(site, url)?.rules,
-    site: site?.rules,
+    page: siteEnabled ? pageAppearanceFor(site, url)?.rules : null,
+    site: siteEnabled ? site?.rules : null,
   };
   if (previewing) rules[session.scope ?? 'pin'] = session.rules;
   const css = stylesheet(rules);
@@ -151,9 +154,10 @@ async function reconcile(tabId) {
       const tab = await chrome.tabs.get(id).catch(() => null);
       if (tab?.active) {
         const site = siteAppearanceFor(sites, tab.url);
-        const scope = pageAppearanceFor(site, tab.url)?.draft ? 'page' : site?.draft ? 'site' : null;
+        const pageDraft = pageAppearanceFor(site, tab.url)?.draft;
+        const scope = pageDraft ? 'page' : site?.draft ? 'site' : null;
         if (pin && pageKey(tab.url) === pageKey(pin.url)) session = await openSession(tab, 'pin', pin).catch(() => null);
-        else if (scope) session = await openSession(tab, scope, null, site).catch(() => null);
+        else if (scope && site.enabled !== false) session = await openSession(tab, scope, null, site).catch(() => null);
       }
     }
     await syncTab(id, session).catch(() => {});
@@ -192,20 +196,31 @@ async function start({ pinId, tabId, windowId, scope = 'pin' }) {
   ]);
   if (!agentFolder) throw new Error('Connect the Agent folder in Snark settings first.');
   const page = pageKey(tab.url);
-  if (tab.windowId !== windowId) throw new Error('Open the pin in this window first.');
+  if (!page || tab.windowId !== windowId) throw new Error('Open a web page in this window first.');
   const site = siteAppearanceFor(await getSites(), page);
   if (scope === 'pin') return openSession(tab, scope, validatePin(tree, links, pinId, tabId, page), site, existing);
-  if (!site?.rules || !['site', 'page'].includes(scope)) throw new Error('Save a sitewide look before editing this page.');
+  if (scope !== 'site' && (scope !== 'page' || !site?.rules)) throw new Error('Save a sitewide look before editing this page.');
   return openSession(tab, scope, null, site, existing);
 }
 
 async function sidebarAction(message) {
   if (message.action === 'start') return start(message);
-  if (message.action === 'clear-site' || message.action === 'clear-page') {
+  if (['toggle-site', 'clear-site', 'clear-page'].includes(message.action)) {
     const tab = await chrome.tabs.get(message.tabId);
     const host = appearanceHost(tab.url);
-    if (tab.windowId !== message.windowId || !host || !siteAppearanceFor(await getSites(), tab.url)) return;
-    if (message.action === 'clear-site') await changeSite(host, () => false);
+    if (tab.windowId !== message.windowId || !host || host !== message.host
+        || (message.action === 'clear-page' && pageKey(tab.url) !== message.page)) {
+      throw new Error('The active page changed. Try again from the site appearance card.');
+    }
+    if (!siteAppearanceFor(await getSites(), tab.url)?.rules) return;
+    if (message.action === 'toggle-site') await changeSite(host, (site) => { site.enabled = site.enabled === false; });
+    else if (message.action === 'clear-site') {
+      const session = await getSession();
+      if (session?.scope !== 'pin' && appearanceHost(session?.page) === host) {
+        await chrome.storage.session.remove(APPEARANCE_SESSION);
+      }
+      await changeSite(host, () => false);
+    }
     else await changeSite(host, (site) => changePage(site, tab.url, (page) => {
       delete page.rules;
       delete page.draft;
@@ -253,7 +268,10 @@ async function clearDraft(session, scope) {
     const pin = T.byId(tree, session.pinId);
     if (pin?.appearanceDraft?.page === session.page) delete pin.appearanceDraft;
   });
-  else if (scope === 'site') await changeSite(appearanceHost(session.page), (site) => { delete site.draft; });
+  else if (scope === 'site') await changeSite(appearanceHost(session.page), (site) => {
+    delete site.draft;
+    return !!site.rules;
+  });
   else await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => { delete page.draft; }));
 }
 

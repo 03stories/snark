@@ -166,4 +166,27 @@ test('a site look reaches ordinary tabs while page drafts and saved overrides st
   await chrome.tabs.onUpdated.emit(2, { url: explore }, tabs[1]);
   await settle();
   assert.match(styles.get(2), /maroon/);
+
+  assert.deepEqual(await action({ action: 'toggle-site', tabId: 2, host: 'x.com' }), { ok: true });
+  assert.equal(local.siteAppearances['x.com'].enabled, false);
+  chrome.storage.onChanged.emit({ siteAppearances: {} }, 'local');
+  await settle();
+  assert.equal(styles.has(1), false);
+  assert.equal(styles.has(2), false);
+  assert.ok(local.siteAppearances['x.com'].pages['/explore'].rules);
+
+  assert.deepEqual(await action({ action: 'toggle-site', tabId: 2, host: 'x.com' }), { ok: true });
+  chrome.storage.onChanged.emit({ siteAppearances: {} }, 'local');
+  await settle();
+  assert.match(styles.get(1), /ivory/);
+  assert.match(styles.get(2), /maroon/);
+
+  assert.deepEqual(await action({ action: 'clear-site', tabId: 2, host: 'x.com' }), { ok: true });
+  assert.equal(local.siteAppearances['x.com'], undefined);
+  assert.deepEqual(await action({ action: 'start', scope: 'site', tabId: 2 }), { ok: true });
+  await preview('background-color', 'ivory');
+  assert.equal(local.siteAppearances['x.com'].draft.revision, 1);
+  assert.deepEqual(await action({ action: 'save' }), { ok: true });
+  assert.deepEqual(local.siteAppearances['x.com'].rules[0].declarations, { 'background-color': 'ivory' });
+  assert.equal(local.siteAppearances['x.com'].draft, undefined);
 });

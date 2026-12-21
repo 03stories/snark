@@ -1,49 +1,52 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { menu, openSnark, pin, pollTree, reloadPanel, row, seed, space } from './fixture.js';
+import { openSnark, pin, pollChrome, reloadPanel, row, seed, site, space } from './fixture.js';
 
-test('X Home pin offers a background and retains the sparkle across sidebar reloads', async (t) => {
-  const { panel } = await openSnark(t);
+test('the site menu replaces the preset and the card persists its switch and confirms removal', async (t) => {
+  const { context, panel } = await openSnark(t);
   const home = { ...pin('x', 'work', 'Home / X'), url: 'https://x.com/home' };
-  await seed(panel, [space('work', 'Work'), home, pin('other', 'work')]);
-  const target = row(panel, 'x');
-  const sparkle = target.getByRole('img', { name: 'Custom appearance' });
-  assert.equal(await sparkle.count(), 0);
+  await seed(panel, [space('work', 'Work'), home]);
+  await row(panel, 'x').click({ button: 'right' });
+  const menu = panel.locator('#menu');
+  await menu.getByRole('button', { name: 'Customize Site', exact: true }).waitFor();
+  await menu.getByRole('button', { name: 'Customize page', exact: true }).waitFor();
+  assert.equal(await menu.getByRole('button', { name: /deep blue/i }).count(), 0);
+  await panel.keyboard.press('Escape');
 
-  // Exercise permission outcomes without opening the browser’s native prompt.
-  await panel.evaluate(() => { chrome.permissions.request = async () => false; });
-  await menu(panel, target, 'Use deep blue background');
-  assert.equal(await sparkle.count(), 0);
+  const page = await context.newPage();
+  await page.goto(`${site}/appearance`);
+  await page.bringToFront();
+  const host = new URL(site).hostname;
+  const rules = [{ selector: 'body', declarations: { 'background-color': 'ivory' } }];
+  await panel.evaluate(({ host, rules }) => chrome.storage.local.set({
+    siteAppearances: { [host]: { rules, pages: { '/appearance': { rules } } } },
+  }), { host, rules });
 
-  await panel.evaluate(() => { chrome.permissions.request = async () => { throw new Error('Unavailable'); }; });
-  await menu(panel, target, 'Use deep blue background');
-  await panel.getByText('Could not apply the deep blue background.').waitFor();
-
-  await panel.evaluate(() => { chrome.permissions.request = async () => true; });
-  await menu(panel, target, 'Use deep blue background');
-  await pollTree(panel, 'x', { background: 'deep-blue' });
-  await sparkle.waitFor();
-
+  const card = panel.getByRole('region', { name: 'Page appearance' });
+  const toggle = card.getByRole('switch', { name: `Site appearance for ${host}` });
+  await toggle.getByText('On', { exact: true }).waitFor();
+  await toggle.click();
+  await card.getByRole('switch', { checked: false }).waitFor();
+  await pollChrome(panel, async (host) => {
+    const { siteAppearances } = await chrome.storage.local.get('siteAppearances');
+    return siteAppearances?.[host]?.enabled === false && !!siteAppearances[host].pages['/appearance'];
+  }, host);
   await reloadPanel(panel);
-  await sparkle.waitFor();
-  await row(panel, 'other').click({ button: 'right' });
-  assert.equal(await panel.getByRole('button', { name: 'Use deep blue background' }).count(), 0);
-  await menu(panel, target, 'Restore default background');
-  await pollTree(panel, 'x', { background: null });
-  await sparkle.waitFor({ state: 'detached' });
+  await page.bringToFront();
+  await card.getByRole('switch', { checked: false }).waitFor();
+  await toggle.click();
+  await card.getByRole('switch', { checked: true }).waitFor();
 
-  // A URL edit in another window can land while Chrome is asking for permission.
-  const changedUrl = 'https://example.test/';
-  await panel.evaluate((url) => {
-    chrome.permissions.request = async () => {
-      const { tree } = await chrome.storage.local.get('tree');
-      tree.find((item) => item.id === 'x').url = url;
-      await chrome.storage.local.set({ tree });
-      return true;
-    };
-  }, changedUrl);
-  await menu(panel, target, 'Use deep blue background');
-  await pollTree(panel, 'x', { url: changedUrl, background: null });
-  await target.getByText('example.test').waitFor({ state: 'attached' });
-  assert.equal(await sparkle.count(), 0);
+  const remove = card.getByRole('button', { name: 'Remove site look' });
+  await remove.click();
+  await card.getByText('Remove the site look and its page customizations?').waitFor();
+  await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await card.getByRole('switch', { checked: true }).waitFor();
+  await remove.click();
+  await card.getByRole('button', { name: 'Remove', exact: true }).click();
+  await card.waitFor({ state: 'hidden' });
+  await pollChrome(panel, async (host) => {
+    const { siteAppearances } = await chrome.storage.local.get('siteAppearances');
+    return !siteAppearances?.[host];
+  }, host);
 });

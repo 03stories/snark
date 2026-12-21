@@ -1,6 +1,6 @@
 // Reconcile styles even when the sidebar is closed, including after Agent folder edits.
 import * as T from '../core/tree.js';
-import { X_ACCESS, hasDeepBlue, isXHome } from '../core/pin-appearance.js';
+import { SITE_APPEARANCES, X_ACCESS, X_ORIGIN, hasDeepBlue, isXHome, siteAppearanceFor } from '../core/pin-appearance.js';
 
 const css = `
   body, #react-root, main, [data-testid="primaryColumn"], [data-testid="sidebarColumn"] {
@@ -17,11 +17,13 @@ const css = `
 async function reconcile(tabId) {
   if (!(await chrome.permissions.contains(X_ACCESS))) return;
   // Query all open X tabs only when a stored pin or link changes.
-  const [tree, links, tabs] = await Promise.all([
+  const [tree, links, tabs, stored] = await Promise.all([
     T.getTree(), T.getLinks(),
     tabId == null ? chrome.tabs.query({ url: X_ACCESS.origins }) : [await chrome.tabs.get(tabId)],
+    chrome.storage.local.get(SITE_APPEARANCES),
   ]);
-  const styled = new Set(tree.filter((pin) => hasDeepBlue(pin) && !T.isArchived(tree, pin.id))
+  const site = siteAppearanceFor(stored[SITE_APPEARANCES], X_ORIGIN);
+  const styled = new Set(tree.filter((pin) => !site?.rules && hasDeepBlue(pin) && !T.isArchived(tree, pin.id))
     .map((pin) => links[pin.id]));
   await Promise.all(tabs.map(async (tab) => {
     const injection = { target: { tabId: tab.id }, css, origin: 'USER' };
@@ -44,7 +46,7 @@ export function init() {
     if ((change.url || change.status === 'complete') && tab.url?.startsWith('https://x.com/')) schedule(id);
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if ((area === 'local' && changes.tree) || (area === 'session' && changes.pinLinks)) schedule();
+    if ((area === 'local' && (changes.tree || changes[SITE_APPEARANCES])) || (area === 'session' && changes.pinLinks)) schedule();
   });
   chrome.permissions.onAdded.addListener((permissions) => {
     if (permissions.origins?.includes(X_ACCESS.origins[0])) schedule();

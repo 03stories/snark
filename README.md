@@ -139,21 +139,19 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 
 `AGENTS.md` describes the format and rules; edit it or add recipes to `skills/` to shape how agents work. Chrome asks for folder permission again after a restart; your first click in the sidebar reconnects it (choose **Allow on every visit** if offered). Until then, commands wait in `inbox/`. While Chrome is open, a small hidden page keeps the folder connected, so closing and reopening the sidebar doesn't ask again.
 
-### Customize a pinned page
+### Customize a site or page
 
-1. Open a pin at its saved address and choose **⋯ → Customize page…**. Allow Chrome access to that site.
+1. Open a page and choose **⋯ → Customize Site** on its Snark tab or pin. Allow Chrome access to that site.
 2. Choose **Copy agent prompt** and paste it into a chat whose agent has access to the connected folder.
    Ask for a visual change. Snark exposes a compact page inspection in `state.json`, and the agent can
    inspect specific regions and submit stylesheet previews through `inbox/`.
-3. Refine the preview in chat. Snark autosaves each draft on the pin and resumes it when you return to
-   the pinned page. Use **Compare** to see the saved appearance, **Save to pin** to make the draft the
-   saved appearance, or **Discard** to clear the draft and restore the saved look.
+3. Refine the preview in chat. Snark autosaves drafts and resumes them when you return. Use **Compare**
+   to see the saved appearance, **Save for site** to apply the look across that hostname, or **Discard**
+   to clear the draft and restore the saved look.
 
-The sparkle marks saved changes. **Restore default appearance** on the pin clears its saved look.
-
-Choose **Save for site** from a pin preview to apply the look to every page on that hostname, including
-ordinary tabs. On any page of that site, **Customize this page** lets you add an autosaved override for
-that path. **Edit site look** changes the base rules for the whole site.
+The site appearance card offers an **On/Off** switch, **Customize page** for a path-specific override,
+and **Edit site look** for the shared rules. The trash icon asks before removing the site look and its
+page customizations. A pin can also keep its own look from **Customize page** before a site look is saved.
 
 ## Copy URL
 - **⌘⇧C** copies the current tab's URL and shows a toast.
