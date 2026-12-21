@@ -3,6 +3,7 @@
 // and runs in the background service worker, so state.json stays current with the sidebar closed.
 
 import * as T from './tree.js';
+import { hasDeepBlue } from './pin-appearance.js';
 import { themeKeyFor } from '../sidepanel/themes.js';
 
 /** Spaces = top-level folders (matched to a window's tab group by title) + any other groups in it. */
@@ -28,6 +29,7 @@ export function buildSnapshot({ tree, links, tabs, groups, windowId, favorites, 
     return {
       type: 'pin', id: n.id, title: n.title, url: n.url,
       ...(n.note ? { note: n.note } : {}),
+      ...(hasDeepBlue(n) ? { background: n.background } : {}),
       open: !!t,
       ...(t && t.url && t.url !== n.url ? { currentUrl: t.url } : {}),
     };

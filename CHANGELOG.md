@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Give a Snark pin for X Home a deep blue background from its menu or Agent folder. Allow access to X when Chrome asks. A small sparkle marks the customized pin.
+
 ## 1.4.5
 
 - If a tab closes while you drag it, dropping it no longer leaves a stray pin, favorite, or Archive entry.

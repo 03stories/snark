@@ -4,8 +4,9 @@ import * as groupPins from './features/group-pins.js';
 import * as autoClear from './features/auto-clear.js';
 import * as agentHost from './features/agent-host.js';
 import * as searchLauncher from './features/search-launcher.js';
+import * as pinAppearance from './features/pin-appearance.js';
 
-const modules = [copyUrl, groupPins, autoClear, agentHost];
+const modules = [copyUrl, groupPins, autoClear, agentHost, pinAppearance];
 
 // Toolbar button opens the sidebar directly (settings live inside it).
 chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(console.warn);

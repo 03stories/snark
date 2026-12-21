@@ -1,6 +1,7 @@
 import { FEATURES } from '../features/registry.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
+import { DEEP_BLUE, X_ACCESS, hasDeepBlue, isXHome } from '../core/pin-appearance.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
 import { loadExpandedFolders, saveExpandedFolders } from './folder-state.js';
@@ -23,6 +24,7 @@ const ARCH = T.ARCHIVE_ID; // the global Archive (its page key and tree id)
 const ARCHIVE_OPTS = [['0', 'Never'], ['24', '1 day'], ['168', '1 week'], ['720', '1 month']];
 const ARCHIVE = `<svg viewBox="0 0 16 16"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 const SEARCH = `<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+const APPEARANCE = `<svg class="pin-appearance" viewBox="0 0 16 16" role="img" aria-label="Custom appearance"><title>Deep blue background</title><path fill="currentColor" d="M8 0.75 9.8 6.2l5.45 1.8L9.8 9.8 8 15.25 6.2 9.8 0.75 8 6.2 6.2Z"/></svg>`;
 const MOD = /Mac/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl+';
 // Search and Settings sit at the right of whatever header is on screen (space, Archive, Settings).
 const headTools = () => `<span class="head-tools">
@@ -331,6 +333,7 @@ function pinHtml(p, depth) {
           ? `<button type="button" class="pin-saved" data-act="open-pinned-url" title="Go to pinned URL · ${esc(p.title)}&#10;${esc(shortUrl(p.url))}" aria-label="Go to pinned URL for ${esc(p.title)}">${savedLabel}</button>`
           : `<span class="pin-saved">${savedLabel}</span>`}
       </span>
+      ${hasDeepBlue(p) ? APPEARANCE : ''}
       ${drifted ? `<span class="pin-divider" aria-hidden="true">${CHEV}</span>
         <button type="button" class="pin-current" title="${currentTitle}">${currentTitle}</button>` : ''}
     </div>
@@ -953,6 +956,18 @@ function renameRow(row) {
 }
 
 // ---------------------------------------------------------------- context menus
+async function applyDeepBlue(id) {
+  try {
+    if (!await chrome.permissions.request(X_ACCESS)) return;
+    await T.mutate((tree) => {
+      const pin = T.byId(tree, id);
+      if (pin?.type === 'pin' && isXHome(pin.url)) pin.background = DEEP_BLUE;
+    });
+  } catch {
+    showNotice('Could not apply the deep blue background.', { error: true });
+  }
+}
+
 function menuFor(row) {
   const { kind, id } = row?.dataset ?? {};
 
@@ -968,6 +983,8 @@ function menuFor(row) {
       { label: 'Replace pinned URL with current page', disabled: !drifted, run: () => T.setPinUrlToCurrent(id) },
       { label: 'Edit pinned URL…', run: () => startRename(row, p.url, (v) => T.updateNode(id, { url: normalizeUrl(v) }), { selector: '.sub' }) },
       { label: 'Go back to pinned URL', disabled: !drifted, run: () => T.resetPin(id) },
+      ...(isXHome(p.url) ? [{ label: 'Use deep blue background', run: () => applyDeepBlue(id) }] : []),
+      ...(hasDeepBlue(p) ? [{ label: 'Restore default background', run: () => T.updateNode(id, { background: null }) }] : []),
       { label: 'Add to Favorites', run: () => F.addFav({ url: p.url, title: p.title }) },
       ...moveToSpaceItems((key) => async () => T.moveTo(id, await rootIdFor(key), null, opts()), id),
       '-',

@@ -7,6 +7,7 @@
 // See core/agent-templates.js (AGENTS.md) for the documented format.
 
 import * as T from './tree.js';
+import { DEEP_BLUE, isXHome } from './pin-appearance.js';
 import { THEMES } from '../sidepanel/themes.js';
 
 export const THEME_KEYS = Object.keys(THEMES);
@@ -196,6 +197,13 @@ const OPS = {
       if (n.type !== 'pin') fail(`${w}: only pins have a url`);
       n.url = checkUrl(op.url, w);
     }
+    if (Object.hasOwn(op, 'background')) {
+      if (n.type !== 'pin') fail(`${w}: only pins have a background`);
+      if (op.background !== null && (op.background !== DEEP_BLUE || !isXHome(n.url))) {
+        fail(`${w}: background must be null or "deep-blue" for an https://x.com/home pin`);
+      }
+      n.background = op.background;
+    }
     if (op.note != null && n.type === 'pin') n.note = String(op.note).slice(0, 1000) || undefined;
     d.stats.updated++;
   },
@@ -290,7 +298,7 @@ export function describe(stats, created) {
 // Each command records exactly what it changed. Undo reverses only those changes, so edits you
 // made afterwards are kept; if an item it needs to touch was changed since, that's a conflict.
 
-const FIELDS = ['type', 'parent', 'title', 'url', 'note', 'icon', 'theme', 'color'];
+const FIELDS = ['type', 'parent', 'title', 'url', 'note', 'background', 'icon', 'theme', 'color'];
 const sameNode = (a, b) => FIELDS.every((k) => (a?.[k] ?? null) === (b?.[k] ?? null));
 const sameFav = (a, b) => (a?.url ?? null) === (b?.url ?? null) && (a?.title ?? null) === (b?.title ?? null);
 

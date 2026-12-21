@@ -94,6 +94,7 @@ button:hover { background: var(--hover); }
   display: flex; align-items: center; gap: 5px; flex: 1; min-width: 0; margin-left: -4px;
 }
 .pin-label { min-width: 0; }
+.pin-appearance { width: 12px; height: 12px; flex: none; color: var(--accent); }
 .pin.drifted .pin-label { max-width: 44%; }
 .pin-saved {
   display: flex; align-items: center; gap: 8px; max-width: 100%; height: 24px;

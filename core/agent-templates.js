@@ -14,9 +14,10 @@ export const AGENTS_MD_REPLACEABLE = [
   '39549f3703bf1505e1df3dcaeb1c392bfa4f3df773610d4acdff4f4a45e1b8b6', // v1.1.0
   '9bc8b9e11e060c3cc270044c4105b19e364b96e6e2629dd69d52db7031af8960', // AGENTS.md v7
   '981930844f4129358c3a2b1cd1f3e36c044fb80beadd0963f4c3ed669c6d7c6a', // AGENTS.md v8
+  '8c83ea031f5c5a62d2bc1edc0fcd477c470a955c9a36346fdc7bfdb2712aa712', // AGENTS.md v9
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v9. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v10. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -117,8 +118,12 @@ unused color for a new space. Snark randomly reuses a color once all nine are in
 
 **updateSpace** changes a space: \`{ "op": "updateSpace", "space": "Work", "title": "Work 2027", "icon": "💼", "theme": "sky", "color": "blue" }\`
 
-**update** renames a pin or folder, or changes a pin's URL or note:
+**update** renames a pin or folder, or changes a pin's URL, note or background:
 \`{ "op": "update", "id": "<id>", "title": "New label", "url": "https://...", "note": "..." }\`
+
+For a pin saved at \`https://x.com/home\`, set \`"background": "deep-blue"\` or use
+\`"background": null\` to restore X’s default. The pin snapshot shows the saved background.
+To allow Snark to apply it, choose **Use deep blue background** in the pin’s menu and grant Chrome access to X.
 
 **move** moves a pin or folder: \`{ "op": "move", "id": "<id>", "to": { "space": "Research", "path": ["Reading"] }, "position": "top" }\`
 
@@ -206,7 +211,7 @@ export function schemaJson() {
             op('createSpace', { title: { type: 'string' }, ...style, ifExists: { enum: ['error', 'merge'] }, position, items: { type: 'array', items: { $ref: '#/$defs/item' } } }, ['title']),
             op('addItems', { space, path: { type: 'array', items: { type: 'string' } }, position, createSpace: { type: 'boolean' }, createPath: { type: 'boolean' }, items: { type: 'array', items: { $ref: '#/$defs/item' } } }, ['space', 'items']),
             op('updateSpace', { space, title: { type: 'string' }, ...style }, ['space']),
-            op('update', { id: { type: 'string' }, title: { type: 'string' }, url: { type: 'string' }, note: { type: 'string' } }, ['id']),
+            op('update', { id: { type: 'string' }, title: { type: 'string' }, url: { type: 'string' }, note: { type: 'string' }, background: { enum: ['deep-blue', null] } }, ['id']),
             op('move', { id: { type: 'string' }, to: { type: 'object', properties: { space, path: { type: 'array', items: { type: 'string' } } }, required: ['space'] }, position }, ['id', 'to']),
             op('remove', { id: { type: 'string' }, keepContents: { type: 'boolean' } }, ['id']),
             op('archive', { id: { type: 'string' } }, ['id']),
