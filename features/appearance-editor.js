@@ -130,7 +130,7 @@ async function syncTab(tabId, session) {
   if (skipAds) {
     next.skipAds = !!(previous?.skipAds && previous.documentId === next.documentId) || await chrome.scripting.executeScript({
       target: { tabId, documentIds: [next.documentId] }, func: configureYouTubeAdSkip, args: [true, YOUTUBE_WATCH_PAGE],
-    }).then(() => true, () => false);
+    }).then(([response]) => response?.result === true, () => false);
   }
   if (next) applied[tabId] = next;
   else delete applied[tabId];
