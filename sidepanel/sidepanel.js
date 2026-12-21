@@ -1073,7 +1073,8 @@ function renderAppearance() {
   }
   updateAppearanceCard(editor, `${header}<div id="design-details">
   <p role="status">${esc(status)}</p>
-  ${scope === 'site' && session.rules ? renderSiteControls(session.controls) : ''}
+  ${scope === 'site' && session.rules ? renderSiteControls(session.controls)
+    : scope === 'page' ? renderSiteControls(site?.controls, site?.enabled === false) : ''}
   <div class="appearance-actions">
     <button data-act="appearance-copy">Copy agent prompt</button>
     ${session.rules ? `<button data-act="appearance-compare">${session.previewing ? 'Compare' : 'Show preview'}</button>

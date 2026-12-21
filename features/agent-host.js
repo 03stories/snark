@@ -7,7 +7,7 @@
 // - Rebuilds the state.json snapshot whenever spaces, pins, favorites, tabs or settings change.
 
 import { applyCommand } from '../core/agent-ops.js';
-import { APPEARANCE_SESSION } from '../core/pin-appearance.js';
+import { APPEARANCE_SESSION, SITE_APPEARANCES } from '../core/pin-appearance.js';
 import { applyAppearanceCommand, isAppearanceOp } from './appearance-editor.js';
 import { gatherSnapshot, agentWindow } from '../core/agent-snapshot.js';
 import { getAll } from '../core/settings.js';
@@ -72,7 +72,7 @@ export function init() {
   });
 
   chrome.storage.onChanged.addListener((ch, area) => {
-    if (area === 'local' && (ch.tree || ch.favorites || ch.archive || ch[FLAG])) schedulePush();
+    if (area === 'local' && (ch.tree || ch.favorites || ch.archive || ch[FLAG] || ch[SITE_APPEARANCES])) schedulePush();
     else if (area === 'sync' && ch.features) schedulePush();
     else if (area === 'session' && (ch.pinLinks || ch.activeSpace || ch[APPEARANCE_SESSION])) schedulePush();
   });

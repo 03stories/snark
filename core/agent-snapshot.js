@@ -92,11 +92,14 @@ export async function gatherSnapshot(getAll) {
     id: active.id, pinId: active.pinId, title: active.title, page: active.page,
     scope: active.scope ?? 'pin',
     ...(site?.rules ? { siteRules: site.rules } : {}),
+    ...(site?.controls?.length ? { siteControls: site.controls } : {}),
     ...(page?.rules ? { pageRules: page.rules } : {}),
+    ...(page?.sliderBindings?.length ? { pageSliderBindings: page.sliderBindings } : {}),
     ...(site?.draft && active.scope !== 'site' ? { siteDraft: site.draft } : {}),
     ...(page?.draft && active.scope !== 'page' ? { pageDraft: page.draft } : {}),
     revision: active.revision, previewing: active.previewing,
     ...(active.scope === 'site' ? { controls: active.controls ?? [] } : {}),
+    ...(active.scope === 'page' ? { sliderBindings: active.sliderBindings ?? [] } : {}),
     rules: active.rules ?? active.savedRules, inspection: active.inspection,
   };
   return buildSnapshot({

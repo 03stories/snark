@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A site’s text-size slider can also resize matching text and rows in individual page designs.
 - The Customize Site prompt asks for creative direction and guides agents toward live inspector choices. Draft-only choices keep the selected look when you save.
 - Site looks can include switches, sliders, and dropdowns that you can tweak directly in the sidebar. The site appearance switch now shows its state visually.
 - Choose **Customize Design** from a tab or the collapsed Design card. The agent handles where changes apply, and **Save design** keeps your preview.

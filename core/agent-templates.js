@@ -6,6 +6,7 @@ import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
+  '2b36c51b1b1f50984e8fe8a7fb26705ea039a186384af46464baedcef93d8ab0', // AGENTS.md v19
   '8fe6c3035bb855423068a95ecb56030e30c6516ba28d09aabeea5b712eebc5de', // AGENTS.md v18
   '352b034b01c0bece024c9873daf408161d185155bf9f590a98b54c97e7dfed8e', // AGENTS.md v17
   '1d03ea973ce1c171c411a55481d1366ea275af2531a58b6977f444f935ed6a3d', // AGENTS.md v16
@@ -26,7 +27,7 @@ export const AGENTS_MD_REPLACEABLE = [
   '77eb9e716243b51b300d77cbb91fb527ba6d08d8c171be9f87476bea9a0672b5', // AGENTS.md v13
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v19. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v20. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -175,6 +176,12 @@ folds the chosen declarations into the site look and removes the control. The de
 of \`"site"\` keeps the control on the saved card. Omit \`controls\` to keep current controls, or
 send an empty array to remove them. Keep the bindings current and reuse IDs to retain user settings.
 
+A page preview can reuse an existing site slider. Read its ID from \`siteControls\` and send
+\`"sliderBindings":[{"control":"text-size","selector":"main h2","property":"font-size"}]\` alongside
+the page rules. Bind the matching line heights and row heights when the layout depends on them.
+Snark uses the same slider value for the site and page rules. Omit \`sliderBindings\` to keep the
+current bindings, or send an empty array to remove them. Unavailable sliders leave base values in use.
+
 ### Ops
 
 **createSpace** creates a space, optionally with contents.
@@ -313,6 +320,13 @@ export function schemaJson() {
               session: { type: 'string' }, baseRevision: { type: 'integer', minimum: 0 },
               scope: { enum: ['page', 'site'] },
               rules: { type: 'array', minItems: 1, maxItems: 40, items: appearanceRule },
+              sliderBindings: { type: 'array', maxItems: 30, items: {
+                type: 'object', required: ['control', 'selector', 'property'], properties: {
+                  control: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' },
+                  selector: { type: 'string', maxLength: 420 },
+                  property: { enum: ['font-size', 'line-height', 'height', 'min-height', 'max-height'] },
+                },
+              } },
               controls: { type: 'array', maxItems: 6, items: { oneOf: [
                 { type: 'object', required: ['id', 'label', 'type', 'default', 'hide'], properties: {
                   id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' }, label: { type: 'string', maxLength: 48 },

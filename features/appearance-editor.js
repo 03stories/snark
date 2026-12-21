@@ -2,7 +2,7 @@ import * as T from '../core/tree.js';
 import {
   APPEARANCE_SESSION, SITE_APPEARANCES, appearanceControls, appearanceDraftFor, appearanceHost, checkAppearanceSelector,
   compileAppearance, hasCustomAppearance, pageAppearanceFor, pageKey, siteAppearanceFor,
-  resolveAppearanceControls, saveAppearanceControls, validControlValue,
+  pageSliderBindings, resolveAppearanceControls, resolvePageAppearance, saveAppearanceControls, validControlValue,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
 
@@ -102,13 +102,15 @@ async function syncTab(tabId, session) {
   const sitePreview = previewing && session.scope === 'site';
   const siteLook = sitePreview ? session : siteEnabled ? site : null;
   const resolved = resolveAppearanceControls(siteLook?.rules, siteLook?.controls);
+  const pagePreview = previewing && session.scope === 'page';
+  const pageLook = pagePreview ? session : siteEnabled ? pageAppearanceFor(site, url) : null;
   const rules = {
     pin: pin?.appearance.page === url ? pin.appearance.rules : null,
-    page: siteEnabled ? pageAppearanceFor(site, url)?.rules : null,
+    page: resolvePageAppearance(pageLook, siteLook?.controls),
     site: resolved.rules,
     hidden: resolved.hidden,
   };
-  if (previewing && !sitePreview) rules[session.scope ?? 'pin'] = session.rules;
+  if (previewing && !sitePreview && !pagePreview) rules.pin = session.rules;
   const css = stylesheet(rules);
   let next = null;
   if (previewing && css) next = { documentId: session.documentId, css };
@@ -185,6 +187,7 @@ async function openSession(tab, scope, pin, site, existing) {
     id: crypto.randomUUID(), windowId: tab.windowId, pinId: pin?.id ?? null, tabId: tab.id, documentId, page, scope,
     title: pin?.title ?? tab.title ?? page, revision: draft?.revision ?? 0, ...(draft ? { rules: draft.rules } : {}),
     ...(scope === 'site' ? { controls: (draft ?? target)?.controls ?? [] } : {}),
+    ...(scope === 'page' ? { sliderBindings: (draft ?? target)?.sliderBindings ?? [] } : {}),
     inspection: snapshot, previewing: !!draft,
     savedRules: pin ? (hasCustomAppearance(pin) ? pin.appearance.rules : null) : target?.rules ?? null,
   };
@@ -270,6 +273,7 @@ async function sidebarAction(message) {
       if (scope === 'pin') await clearDraft(session, scope);
     } else if (scope === 'page') await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => {
       page.rules = session.rules;
+      page.sliderBindings = session.sliderBindings ?? [];
       delete page.draft;
     }));
     else await T.mutate(async (tree) => {
@@ -292,7 +296,8 @@ async function previewDraft(session, rules, controls) {
   resolveAppearanceControls(rules, controls);
   const revision = session.revision + 1;
   const scope = session.scope ?? 'pin';
-  const draft = { page: session.page, revision, rules, ...(scope === 'site' ? { controls } : {}) };
+  const draft = { page: session.page, revision, rules, ...(scope === 'site' ? { controls } : {}),
+    ...(scope === 'page' ? { sliderBindings: session.sliderBindings ?? [] } : {}) };
   if (scope === 'pin') await T.mutate(async (tree) => {
     const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
     pin.appearanceDraft = draft;
@@ -346,12 +351,18 @@ export function applyAppearanceCommand(command) {
       destination = {
         ...session, scope, revision: Math.max(session.revision, look?.draft?.revision ?? 0),
         controls: scope === 'site' ? (look?.draft ?? look)?.controls ?? [] : [],
+        sliderBindings: scope === 'page' ? (look?.draft ?? look)?.sliderBindings ?? [] : [],
         savedRules: look?.rules ?? null,
       };
     }
     compileAppearance(op.rules);
     const rules = op.rules.map(({ selector, declarations }) => ({ selector: selector.trim(), declarations }));
     if (Object.hasOwn(op, 'controls') && scope !== 'site') throw new Error('Controls belong to site-scope previews.');
+    if (Object.hasOwn(op, 'sliderBindings') && scope !== 'page') throw new Error('Use sliderBindings in a page preview.');
+    if (scope === 'page') destination = {
+      ...destination,
+      sliderBindings: pageSliderBindings(Object.hasOwn(op, 'sliderBindings') ? op.sliderBindings : destination.sliderBindings ?? [], rules),
+    };
     const controls = appearanceControls(
       Object.hasOwn(op, 'controls') ? op.controls : destination.controls ?? [], rules, destination.controls,
     );

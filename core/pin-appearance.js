@@ -107,6 +107,44 @@ const scalable = new Set(['font-size', 'line-height', 'height', 'min-height', 'm
 const pixelValue = /^\d+(?:\.\d+)?px$/;
 const controlId = /^[a-z][a-z0-9-]{0,31}$/;
 
+function sliderTarget(binding, rules) {
+  const selector = checkAppearanceSelector(binding?.selector);
+  const { property } = binding;
+  const rule = rules.find((entry) => entry.selector === selector);
+  if (!scalable.has(property) || !pixelValue.test(rule?.declarations[property])) {
+    throw new Error('Slider bindings must refer to pixel font sizes, line heights or heights in the look.');
+  }
+  return { selector, property };
+}
+
+function scaledPixels(base, percent) {
+  return `${Math.round(parseFloat(base) * percent) / 100}px`;
+}
+
+export function pageSliderBindings(input, rules) {
+  if (!Array.isArray(input) || input.length > 30) throw new Error('Use up to thirty page slider bindings.');
+  return input.map((binding) => {
+    const target = sliderTarget(binding, rules);
+    if (typeof binding.control !== 'string' || !controlId.test(binding.control)) {
+      throw new Error('Each page slider binding needs a site control ID.');
+    }
+    return { ...target, control: binding.control };
+  });
+}
+
+export function resolvePageAppearance(look, controls = []) {
+  if (!look?.sliderBindings?.length) return look?.rules;
+  const rules = look.rules.map((rule) => ({ ...rule, declarations: { ...rule.declarations } }));
+  for (const { control, selector, property } of pageSliderBindings(look.sliderBindings, look.rules)) {
+    const slider = controls.find((entry) => entry.id === control && entry.type === 'slider');
+    if (!slider) continue;
+    const base = look.rules.find((rule) => rule.selector === selector);
+    const rule = rules.find((entry) => entry.selector === selector);
+    rule.declarations[property] = scaledPixels(base.declarations[property], slider.value);
+  }
+  return rules;
+}
+
 export function validControlValue(control, value) {
   if (control.type === 'switch') return typeof value === 'boolean';
   if (control.type === 'select' || control.type === 'segments') return control.options.some((option) => option.id === value);
@@ -189,15 +227,7 @@ export function appearanceControls(input, rules, previous = []) {
           || step < 1 || (max - min) % step || !Array.isArray(scale) || !scale.length || scale.length > 30) {
         throw new Error('Use a percentage slider between 50 and 200 with up to thirty bindings.');
       }
-      definition = { ...common, min, max, step, scale: scale.map((binding) => {
-        const selector = checkAppearanceSelector(binding?.selector);
-        const { property } = binding;
-        const rule = rules.find((entry) => entry.selector === selector);
-        if (!scalable.has(property) || !pixelValue.test(rule?.declarations[property])) {
-          throw new Error('Slider bindings must refer to pixel font sizes, line heights or heights in the site rules.');
-        }
-        return { selector, property };
-      }) };
+      definition = { ...common, min, max, step, scale: scale.map((binding) => sliderTarget(binding, rules)) };
     } else if (type === 'select') {
       definition = { ...common, ...selectOptions(control, rules) };
     } else if (type === 'segments') {
@@ -248,7 +278,7 @@ export function resolveAppearanceControls(rules, controls = []) {
       const base = baseRules.find((rule) => rule.selector === selector);
       const rule = resolved.find((entry) => entry.selector === selector);
       if (!pixelValue.test(base.declarations[property])) throw new Error('A segmented choice must keep slider-bound values in pixels.');
-      rule.declarations[property] = `${Math.round(parseFloat(base.declarations[property]) * control.value) / 100}px`;
+      rule.declarations[property] = scaledPixels(base.declarations[property], control.value);
     }
   }
   return { rules: resolved, hidden };
