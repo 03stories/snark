@@ -105,11 +105,35 @@ export function compileAppearance(rules) {
 
 const scalable = new Set(['font-size', 'line-height', 'height', 'min-height', 'max-height']);
 const pixelValue = /^\d+(?:\.\d+)?px$/;
+const controlId = /^[a-z][a-z0-9-]{0,31}$/;
 
 export function validControlValue(control, value) {
-  return control.type === 'switch' ? typeof value === 'boolean'
-    : Number.isInteger(value) && value >= control.min && value <= control.max
-      && (value - control.min) % control.step === 0;
+  if (control.type === 'switch') return typeof value === 'boolean';
+  if (control.type === 'select') return control.options.some((option) => option.id === value);
+  return Number.isInteger(value) && value >= control.min && value <= control.max
+    && (value - control.min) % control.step === 0;
+}
+
+function selectOptions(control, rules) {
+  const { property, options } = control;
+  const selector = checkAppearanceSelector(control.selector);
+  const rule = rules.find((entry) => entry.selector === selector);
+  if (typeof property !== 'string' || !rule || !Object.hasOwn(rule.declarations, property)
+      || !Array.isArray(options) || options.length < 2 || options.length > 8) {
+    throw new Error('A dropdown needs two to eight choices and a property in an existing site rule.');
+  }
+  const ids = new Set();
+  const choices = options.map((option) => {
+    const { id, label, value } = option ?? {};
+    if (typeof id !== 'string' || !controlId.test(id) || ids.has(id)
+        || typeof label !== 'string' || !label.trim() || label.length > 48) {
+      throw new Error('Each dropdown choice needs a unique lowercase ID and a short label.');
+    }
+    compileAppearance([{ selector, declarations: { [property]: value } }]);
+    ids.add(id);
+    return { id, label: label.trim(), value: value.trim() };
+  });
+  return { selector, property, options: choices };
 }
 
 export function appearanceControls(input, rules, previous = []) {
@@ -118,7 +142,7 @@ export function appearanceControls(input, rules, previous = []) {
   let hideCount = 0;
   return input.map((control) => {
     const { id, label, type } = control ?? {};
-    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || ids.has(id)
+    if (typeof id !== 'string' || !controlId.test(id) || ids.has(id)
         || typeof label !== 'string' || !label.trim() || label.length > 48) {
       throw new Error('Each control needs a unique lowercase ID and a short label.');
     }
@@ -147,7 +171,9 @@ export function appearanceControls(input, rules, previous = []) {
         }
         return { selector, property };
       }) };
-    } else throw new Error('Choose a switch or slider for each appearance control.');
+    } else if (type === 'select') {
+      definition = { ...common, ...selectOptions(control, rules) };
+    } else throw new Error('Choose a switch, slider, or dropdown for each appearance control.');
 
     if (!validControlValue(definition, definition.default)) throw new Error('Use a valid default for each control.');
     const value = previous.find((entry) => entry.id === id && entry.type === type)?.value;
@@ -163,6 +189,11 @@ export function resolveAppearanceControls(rules, controls = []) {
   for (const control of validated) {
     if (control.type === 'switch') {
       if (!control.value) hidden.push(...control.hide.map((selector) => ({ selector, declarations: { display: 'none' } })));
+      continue;
+    }
+    if (control.type === 'select') {
+      const rule = resolved.find((entry) => entry.selector === control.selector);
+      rule.declarations[control.property] = control.options.find((option) => option.id === control.value).value;
       continue;
     }
     for (const { selector, property } of control.scale) {

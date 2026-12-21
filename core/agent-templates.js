@@ -6,6 +6,7 @@ import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
+  '420ae4f6a7447e149f90db9cde9bb3a89354606b587f1039363a2af5d2a383eb', // AGENTS.md v15
   'c35a00d7e00174556c20e12c8863cf99eae0a9653d9341679e9624262b7fb9b6', // AGENTS.md v14
   'd251395c3794aaf3ae18868ac1f5bd11eb6a2af1f85e4eeb79efdf24b3d3e01a', // v0.4.0
   'e29652c03c39372bf080f8ed4ffb366b15ab4e09fa3daaed5e7d52d111c6d713', // v0.4.1
@@ -22,7 +23,7 @@ export const AGENTS_MD_REPLACEABLE = [
   '77eb9e716243b51b300d77cbb91fb527ba6d08d8c171be9f87476bea9a0672b5', // AGENTS.md v13
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v15. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v16. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -138,13 +139,17 @@ Site previews can include up to six \`controls\` for the sidebar:
 [
   {"id":"show-extras","label":"Show extras","type":"switch","default":true,"hide":[".extras"]},
   {"id":"text-size","label":"Text size","type":"slider","default":100,"min":80,"max":140,"step":5,
-   "scale":[{"selector":"main h2","property":"font-size"}]}
+   "scale":[{"selector":"main h2","property":"font-size"}]},
+  {"id":"typeface","label":"Typeface","type":"select","default":"sans","selector":"body","property":"font-family",
+   "options":[{"id":"sans","label":"Sans","value":"Arial, sans-serif"},
+              {"id":"serif","label":"Serif","value":"Georgia, serif"}]}
 ]
 \`\`\`
 
 A switch hides its selectors throughout the site when off. A slider applies its percentage to pixel
 values in the site rules. Bind the exact rule selector and property for each font size, line height,
-or related height. Keep those bindings current when editing the rules. Omit \`controls\` to keep the
+or related height. A dropdown swaps the value of a single property in an existing site rule.
+It uses option IDs for its default and selected value. Keep the bindings current when editing the rules. Omit \`controls\` to keep the
 current controls, or send an empty array to remove them. Reuse IDs to retain the user's settings.
 
 ### Ops
@@ -298,6 +303,17 @@ export function schemaJson() {
                     type: 'object', required: ['selector', 'property'], properties: {
                       selector: { type: 'string', maxLength: 420 },
                       property: { enum: ['font-size', 'line-height', 'height', 'min-height', 'max-height'] },
+                    },
+                  } },
+                } },
+                { type: 'object', required: ['id', 'label', 'type', 'default', 'selector', 'property', 'options'], properties: {
+                  id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' }, label: { type: 'string', maxLength: 48 },
+                  type: { const: 'select' }, default: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' },
+                  selector: { type: 'string', maxLength: 420 }, property: { type: 'string' },
+                  options: { type: 'array', minItems: 2, maxItems: 8, items: {
+                    type: 'object', required: ['id', 'label', 'value'], properties: {
+                      id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' },
+                      label: { type: 'string', maxLength: 48 }, value: { type: 'string', maxLength: 180 },
                     },
                   } },
                 } },

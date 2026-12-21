@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Site looks can include switches and text-size sliders that you can tweak directly in the sidebar. The site appearance switch now shows its state visually.
+- Site looks can include switches, sliders, and dropdowns that you can tweak directly in the sidebar. The site appearance switch now shows its state visually.
 - Choose **Customize Site** to save a look for the whole site. Turn it off and back on from the site appearance card, or remove it after confirming. Use **Customize page** for individual refinements.
 - Choose **Customize page** on an open pin to share a structural page inspection with your Agent folder. Snark autosaves your preview as a draft and resumes it when you return to the pinned page. Choose **Save to pin** when you’re ready to keep the look.
 

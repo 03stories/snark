@@ -984,6 +984,13 @@ function renderSiteControls(controls, disabled = false) {
       <span>${esc(label)}</span>
       ${appearanceSwitch(label, value === true, 'appearance-control-switch', id, disabled)}
     </div>`;
+    if (control.type === 'select') return `<label class="appearance-setting appearance-select">
+      <span>${esc(label)}</span>
+      <select data-control="${esc(id)}" ${disabled ? 'disabled' : ''}>
+        ${control.options.map((option) => `<option value="${esc(option.id)}"
+          ${option.id === value ? 'selected' : ''}>${esc(option.label)}</option>`).join('')}
+      </select>
+    </label>`;
     return `<label class="appearance-setting appearance-range">
       <span>${esc(label)}</span><output>${Number(value)}%</output>
       <input type="range" data-control="${esc(id)}" min="${Number(control.min)}" max="${Number(control.max)}"
@@ -1085,6 +1092,7 @@ $('#appearance-editor').addEventListener('input', ({ target }) => {
 });
 $('#appearance-editor').addEventListener('change', ({ target }) => {
   if (target.matches('input[type="range"][data-control]')) setAppearanceControl(target, target.valueAsNumber);
+  if (target.matches('select[data-control]')) setAppearanceControl(target, target.value);
 });
 
 async function startAppearance(pin, tab, scope = 'pin') {
