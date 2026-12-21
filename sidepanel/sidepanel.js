@@ -967,8 +967,7 @@ function renderAppearance() {
 
   let status = 'Page inspection is ready in the Agent folder.';
   if (session.rules) {
-    const matched = session.matches.filter((rule) => rule.count > 0).length;
-    status = `${session.previewing ? 'Previewing' : 'Comparing with the saved page'} · Draft ${session.revision} · ${matched}/${session.rules.length} rules matched`;
+    status = `${session.previewing ? 'Previewing' : 'Comparing with the saved page'} · Draft ${session.revision}`;
   }
   editor.innerHTML = `<div class="appearance-head">
     <strong>Customize page</strong><span class="muted" title="${esc(session.page)}">${esc(shortUrl(session.page))}</span>
