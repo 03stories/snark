@@ -9,8 +9,10 @@ Security tab of this repository), not a public issue. Include steps to reproduce
   requests it makes directly are for site icons, and Google's favicon service is only contacted when
   you turn that option on. Selecting a typed web address or Google result opens an HTTP(S) tab.
 - **Site access.** The Copy URL toast and the Search Snark box use `activeTab`, which applies to
-  the current tab after you press the shortcut. A custom background for an X Home pin requires
-  optional access to `x.com`. Snark uses that grant to add and remove its bundled stylesheet.
+  the current tab after you press the shortcut. **Customize page** requests optional access to the selected
+  site. The packaged inspector runs in the main document's isolated world. The Agent folder receives a
+  bounded structural inspection, and the browser applies validated visual CSS declarations for that session.
+  Saved styles apply to the linked tab at the pin's saved origin and path.
 - **Search page.** `search/search.html` is web-accessible so it can be shown over the page you're on.
   It renders nothing unless the background script opened it, using a one-time token, so other sites
   can't embed it to show your data.

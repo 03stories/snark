@@ -12,15 +12,18 @@ in Chrome's side panel. It is built to work entirely on your own computer.
 
 ## What Snark reads
 To show and organize your tabs, Snark reads the **titles, URLs and icons of your open tabs** and your
-**tab groups**. It does not read the content of web pages. Two shortcut features place something on the page you're on, only
+**tab groups**. Page inspection is available when you start **Customize page** on a pin. Two shortcut features place something on the page you're on, only
 after you press their shortcut, and never read the page:
 - the **"Copied URL" toast**, a small label that disappears after a moment;
 - the **Search Snark box** (⌘K / Ctrl+Shift+K), shown over the page in a frame that belongs to the
   extension. It filters Snark's own data on your device and is removed when you close it or pick a result. The
   page can't see what you type or what it shows.
 
-Snark can also apply a saved background color to an X Home pin after you grant access to
-`x.com`. It adds a local stylesheet to the linked tab and does not read the page content.
+When you choose **Customize page** and allow access to the site, Snark writes a structural page snapshot
+to your Agent folder, including element selectors, layout details and selected computed styles.
+The inspector omits page text, form values, embedded frames and scripts. Focused inspection results
+are kept in the folder's `processed/` history. The extension stores saved appearance rules locally
+and applies them to the linked pin's page.
 
 ## What Snark stores, and where
 In Chrome's extension storage, on your computer:

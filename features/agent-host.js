@@ -7,6 +7,8 @@
 // - Rebuilds the state.json snapshot whenever spaces, pins, favorites, tabs or settings change.
 
 import { applyCommand } from '../core/agent-ops.js';
+import { APPEARANCE_SESSION } from '../core/pin-appearance.js';
+import { applyAppearanceCommand, isAppearanceOp } from './appearance-editor.js';
 import { gatherSnapshot, agentWindow } from '../core/agent-snapshot.js';
 import { getAll } from '../core/settings.js';
 import { ensureOffscreen, closeOffscreen } from '../core/clipboard.js';
@@ -32,9 +34,13 @@ async function pushSnapshot() {
 }
 
 async function applyFromInbox(command) {
-  const windowId = await agentWindow();
-  const groups = windowId != null ? await chrome.tabGroups.query({ windowId }) : [];
   try {
+    if (isAppearanceOp(command) || (Array.isArray(command?.ops) && command.ops.some(isAppearanceOp))) {
+      if (!(await isConnected())) throw new Error('Connect the Agent folder first.');
+      return await applyAppearanceCommand(command);
+    }
+    const windowId = await agentWindow();
+    const groups = windowId != null ? await chrome.tabGroups.query({ windowId }) : [];
     return await applyCommand(command, { windowId, groups });
   } catch (e) {
     return { status: 'error', error: String(e?.message ?? e) };
@@ -68,7 +74,7 @@ export function init() {
   chrome.storage.onChanged.addListener((ch, area) => {
     if (area === 'local' && (ch.tree || ch.favorites || ch.archive || ch[FLAG])) schedulePush();
     else if (area === 'sync' && ch.features) schedulePush();
-    else if (area === 'session' && (ch.pinLinks || ch.activeSpace)) schedulePush();
+    else if (area === 'session' && (ch.pinLinks || ch.activeSpace || ch[APPEARANCE_SESSION])) schedulePush();
   });
   for (const e of ['onCreated', 'onUpdated', 'onRemoved', 'onMoved', 'onAttached', 'onDetached']) chrome.tabs[e].addListener(schedulePush);
   for (const e of ['onCreated', 'onUpdated', 'onRemoved']) chrome.tabGroups[e].addListener(schedulePush);

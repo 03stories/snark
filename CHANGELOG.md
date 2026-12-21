@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Choose **Customize page** on an open pin to share a structural page inspection with your Agent folder. Preview and revise an agent’s styles on the page, compare with the saved look, then choose **Save to pin**.
+
 - Give a Snark pin for X Home a deep blue background from its menu or Agent folder. Allow access to X when Chrome asks. A small sparkle marks the customized pin.
 
 ## 1.4.5

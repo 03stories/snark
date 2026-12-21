@@ -221,6 +221,18 @@ input.rename {
 #backup-status { font-size: 12px; margin: 4px 0 0; }
 #backup-status.err { color: #dc2626; }
 
+#appearance-editor {
+  flex: none; margin: 4px 8px 6px; padding: 9px 10px; border: 1px solid var(--line);
+  border-radius: 11px; background: var(--sheet); font-size: 12px;
+}
+.appearance-head { display: flex; align-items: baseline; gap: 8px; }
+.appearance-head strong { flex: none; }
+.appearance-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#appearance-editor p { margin: 4px 0 8px; }
+.appearance-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.appearance-actions button { border: 1px solid var(--line); font-size: 12px; padding: 3px 7px; }
+.appearance-actions .appearance-save { color: var(--accent); font-weight: 600; }
+
 /* agent notices (above the bottom bar) */
 #notice {
   flex: none; margin: 0 8px 4px; padding: 6px 6px 6px 10px; border-radius: 10px;

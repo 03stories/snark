@@ -1,7 +1,9 @@
 import { FEATURES } from '../features/registry.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
-import { DEEP_BLUE, X_ACCESS, hasDeepBlue, isXHome } from '../core/pin-appearance.js';
+import {
+  APPEARANCE_SESSION, DEEP_BLUE, X_ACCESS, accessFor, hasCustomAppearance, hasDeepBlue, isXHome, pageKey,
+} from '../core/pin-appearance.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
 import { loadExpandedFolders, saveExpandedFolders } from './folder-state.js';
@@ -24,7 +26,7 @@ const ARCH = T.ARCHIVE_ID; // the global Archive (its page key and tree id)
 const ARCHIVE_OPTS = [['0', 'Never'], ['24', '1 day'], ['168', '1 week'], ['720', '1 month']];
 const ARCHIVE = `<svg viewBox="0 0 16 16"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 const SEARCH = `<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
-const APPEARANCE = `<svg class="pin-appearance" viewBox="0 0 16 16" role="img" aria-label="Custom appearance"><title>Deep blue background</title><path fill="currentColor" d="M8 0.75 9.8 6.2l5.45 1.8L9.8 9.8 8 15.25 6.2 9.8 0.75 8 6.2 6.2Z"/></svg>`;
+const APPEARANCE = `<svg class="pin-appearance" viewBox="0 0 16 16" role="img" aria-label="Custom appearance"><title>Custom page appearance</title><path fill="currentColor" d="M8 0.75 9.8 6.2l5.45 1.8L9.8 9.8 8 15.25 6.2 9.8 0.75 8 6.2 6.2Z"/></svg>`;
 const MOD = /Mac/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl+';
 // Search and Settings sit at the right of whatever header is on screen (space, Archive, Settings).
 const headTools = () => `<span class="head-tools">
@@ -66,9 +68,9 @@ function toggleFolder(key) {
 
 // ---------------------------------------------------------------- data
 async function load() {
-  const [tree, links, tabs, groups, cfg, archive, favs, favLinks, icons] = await Promise.all([
+  const [tree, links, tabs, groups, cfg, archive, favs, favLinks, icons, appearance] = await Promise.all([
     T.getTree(), T.getLinks(), chrome.tabs.query({}), chrome.tabGroups.query({ windowId }), getAll(), getArchive(),
-    F.getFavs(), F.getFavLinks(), FI.getIconCache(),
+    F.getFavs(), F.getFavLinks(), FI.getIconCache(), chrome.storage.session.get(APPEARANCE_SESSION),
   ]);
   const tabsById = new Map(tabs.map((t) => [t.id, t]));
 
@@ -116,7 +118,7 @@ async function load() {
     ...(spaces.length ? spaces : [{ key: '', empty: true, title: '', color: 'grey', root: { theme: 'slate' } }]),
   ];
 
-  return { tree, links: live, linked, tabs, tabsById, groups, cfg, archive, spaces, spaceMap, pages, favs, favTabs, extraPinned, icons };
+  return { tree, links: live, linked, tabs, tabsById, groups, cfg, archive, spaces, spaceMap, pages, favs, favTabs, extraPinned, icons, appearance: appearance[APPEARANCE_SESSION] };
 }
 
 const opts = () => ({ windowId, pinsAtTop: state?.cfg.groupPins.pinsAtTop ?? true });
@@ -181,6 +183,7 @@ async function render() {
   }
 
   renderSettings();
+  renderAppearance();
 
   const on = state.cfg.groupPins.enabled;
   if (!on && ui.view === 'archive') ui.view = 'spaces';
@@ -333,7 +336,7 @@ function pinHtml(p, depth) {
           ? `<button type="button" class="pin-saved" data-act="open-pinned-url" title="Go to pinned URL · ${esc(p.title)}&#10;${esc(shortUrl(p.url))}" aria-label="Go to pinned URL for ${esc(p.title)}">${savedLabel}</button>`
           : `<span class="pin-saved">${savedLabel}</span>`}
       </span>
-      ${hasDeepBlue(p) ? APPEARANCE : ''}
+      ${hasCustomAppearance(p) || hasDeepBlue(p) ? APPEARANCE : ''}
       ${drifted ? `<span class="pin-divider" aria-hidden="true">${CHEV}</span>
         <button type="button" class="pin-current" title="${currentTitle}">${currentTitle}</button>` : ''}
     </div>
@@ -955,6 +958,69 @@ function renameRow(row) {
   }
 }
 
+// ---------------------------------------------------------------- page appearance
+function renderAppearance() {
+  const editor = $('#appearance-editor');
+  const session = state.appearance;
+  editor.hidden = !session || session.windowId !== windowId;
+  if (editor.hidden) { editor.replaceChildren(); return; }
+
+  let status = 'Page inspection is ready in the Agent folder.';
+  if (session.rules) {
+    const matched = session.matches.filter((rule) => rule.count > 0).length;
+    status = `${session.previewing ? 'Previewing' : 'Comparing with the saved page'} · Draft ${session.revision} · ${matched}/${session.rules.length} rules matched`;
+  }
+  editor.innerHTML = `<div class="appearance-head">
+    <strong>Customize page</strong><span class="muted" title="${esc(session.page)}">${esc(shortUrl(session.page))}</span>
+  </div>
+  <p role="status">${esc(status)}</p>
+  <div class="appearance-actions">
+    <button data-act="appearance-copy">Copy agent prompt</button>
+    ${session.rules ? `<button data-act="appearance-compare">${session.previewing ? 'Compare' : 'Show preview'}</button>
+    <button class="appearance-save" data-act="appearance-save">Save to pin</button>` : ''}
+    <button data-act="appearance-discard">${session.rules ? 'Discard' : 'End session'}</button>
+  </div>`;
+}
+
+async function appearanceAction(action, extra = {}) {
+  const result = await chrome.runtime.sendMessage({
+    target: 'appearance-editor', action, windowId, sessionId: state.appearance?.id, ...extra,
+  });
+  if (!result?.ok) throw new Error(result?.error ?? 'Snark could not update the page preview.');
+}
+
+async function startAppearance(pin, tab) {
+  try {
+    if (agent.status !== 'ok') {
+      setView('settings');
+      showNotice('Connect the Agent folder to customize this page.', { error: true });
+      return;
+    }
+    if (!await chrome.permissions.request(accessFor(pin.url))) return;
+    await chrome.tabs.update(tab.id, { active: true });
+    await appearanceAction('start', { pinId: pin.id, tabId: tab.id });
+  } catch (error) {
+    showNotice(esc(error.message), { error: true });
+  }
+}
+
+async function handleAppearanceClick(action) {
+  try {
+    if (action === 'copy') {
+      const { page, title } = state.appearance;
+      await navigator.clipboard.writeText(
+        `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent folder. Inspect a region with inspectPage when needed, then send previewAppearance commands as I describe changes. Wait for my direction before the first change. I’ll save the look from the Snark sidebar.`
+      );
+      showNotice('Agent prompt copied.');
+      return;
+    }
+    await appearanceAction(action);
+    if (action === 'save') showNotice('Appearance saved to pin.');
+  } catch (error) {
+    showNotice(esc(error.message), { error: true });
+  }
+}
+
 // ---------------------------------------------------------------- context menus
 async function applyDeepBlue(id) {
   try {
@@ -983,8 +1049,16 @@ function menuFor(row) {
       { label: 'Replace pinned URL with current page', disabled: !drifted, run: () => T.setPinUrlToCurrent(id) },
       { label: 'Edit pinned URL…', run: () => startRename(row, p.url, (v) => T.updateNode(id, { url: normalizeUrl(v) }), { selector: '.sub' }) },
       { label: 'Go back to pinned URL', disabled: !drifted, run: () => T.resetPin(id) },
-      ...(isXHome(p.url) ? [{ label: 'Use deep blue background', run: () => applyDeepBlue(id) }] : []),
-      ...(hasDeepBlue(p) ? [{ label: 'Restore default background', run: () => T.updateNode(id, { background: null }) }] : []),
+      ...(pageKey(p.url) ? [{
+        label: 'Customize page…', disabled: !tab || tab.windowId !== windowId || pageKey(tab.url) !== pageKey(p.url),
+        run: () => startAppearance(p, tab),
+      }] : []),
+      ...(isXHome(p.url) && !hasCustomAppearance(p) ? [{ label: 'Use deep blue background', run: () => applyDeepBlue(id) }] : []),
+      ...(hasCustomAppearance(p) ? [{
+        label: 'Restore default appearance', run: () => T.updateNode(id, { appearance: null, background: null }),
+      }] : hasDeepBlue(p) ? [{
+        label: 'Restore default background', run: () => T.updateNode(id, { background: null }),
+      }] : []),
       { label: 'Add to Favorites', run: () => F.addFav({ url: p.url, title: p.title }) },
       ...moveToSpaceItems((key) => async () => T.moveTo(id, await rootIdFor(key), null, opts()), id),
       '-',
@@ -1226,6 +1300,10 @@ document.addEventListener('click', async (e) => {
       case 'agent-undo': await agentUndoClick(actEl.dataset.cmd); return;
       case 'agent-undo-force': await agentUndoClick(actEl.dataset.cmd, true); return;
       case 'notice-close': hideNotice(); return;
+      case 'appearance-copy':
+      case 'appearance-compare':
+      case 'appearance-save':
+      case 'appearance-discard': await handleAppearanceClick(actEl.dataset.act.slice('appearance-'.length)); return;
       case 'arch-restore-last': hideNotice(); await restoreArchived(actEl.dataset.cmd); return;
       case 'import-file': $('#import-input').click(); return;
       case 'import-paste': {
@@ -1528,7 +1606,7 @@ document.addEventListener('dragend', () => {
 
 // ---------------------------------------------------------------- live updates
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'sync' || (area === 'local' && (changes.tree || changes.archive || changes.favorites || changes.favicons)) || (area === 'session' && (changes.pinLinks || changes.favLinks))) scheduleRender();
+  if (area === 'sync' || (area === 'local' && (changes.tree || changes.archive || changes.favorites || changes.favicons)) || (area === 'session' && (changes.pinLinks || changes.favLinks || changes[APPEARANCE_SESSION]))) scheduleRender();
 });
 for (const ev of ['onUpdated', 'onRemoved', 'onCreated', 'onMoved', 'onAttached', 'onDetached']) {
   chrome.tabs[ev].addListener(scheduleRender);
