@@ -298,9 +298,11 @@ export function describe(stats, created) {
 // Each command records exactly what it changed. Undo reverses only those changes, so edits you
 // made afterwards are kept; if an item it needs to touch was changed since, that's a conflict.
 
-const FIELDS = ['type', 'parent', 'title', 'url', 'note', 'background', 'appearance', 'icon', 'theme', 'color'];
-const fieldValue = (node, field) => field === 'appearance'
-  ? JSON.stringify(node?.appearance ?? null) : (node?.[field] ?? null);
+const FIELDS = ['type', 'parent', 'title', 'url', 'note', 'background', 'appearance', 'appearanceDraft', 'icon', 'theme', 'color'];
+const fieldValue = (node, field) => {
+  const value = node?.[field] ?? null;
+  return value && typeof value === 'object' ? JSON.stringify(value) : value;
+};
 const sameNode = (a, b) => FIELDS.every((field) => fieldValue(a, field) === fieldValue(b, field));
 const sameFav = (a, b) => (a?.url ?? null) === (b?.url ?? null) && (a?.title ?? null) === (b?.title ?? null);
 

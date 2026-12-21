@@ -32,6 +32,13 @@ export function hasCustomAppearance(pin) {
     && Array.isArray(pin.appearance.rules) && pin.appearance.rules.length > 0;
 }
 
+export function appearanceDraftFor(pin) {
+  const page = pageKey(pin?.url);
+  const draft = pin?.appearanceDraft;
+  return page && pin.type === 'pin' && draft?.page === page && Array.isArray(draft.rules)
+    && draft.rules.length > 0 && Number.isInteger(draft.revision) && draft.revision > 0 ? draft : null;
+}
+
 const properties = new Set(`
   accent-color align-content align-items align-self background-color
   border border-color border-radius border-style border-width box-shadow box-sizing

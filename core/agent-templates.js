@@ -16,9 +16,10 @@ export const AGENTS_MD_REPLACEABLE = [
   '981930844f4129358c3a2b1cd1f3e36c044fb80beadd0963f4c3ed669c6d7c6a', // AGENTS.md v8
   '8c83ea031f5c5a62d2bc1edc0fcd477c470a955c9a36346fdc7bfdb2712aa712', // AGENTS.md v9
   '2b61024bf8e008f83b8000726e43841fb7150eafb878edbb39c88ec3991bb299', // AGENTS.md v10
+  '0b0dc826ff7fe81a9c1fdfe5fc3485c4ce272c1cc6213eed260ff71975652852', // AGENTS.md v11
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v11. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v12. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -119,7 +120,9 @@ re-sending a command is safe.
    Write declaration values as strings, in rules of up to 16 declarations each and up to 40 rules total.
    Snark applies declarations with CSS priority and returns a match count for each rule.
    Revise selectors with zero matches using the inspection results. Use one appearance operation per file.
-   The user compares, discards or saves the preview to the pin in the sidebar.
+   Snark autosaves each accepted preview as a draft on the pin. When the user returns to the pinned
+   page, read the current session ID and revision again before issuing a command. The user can
+   compare with the saved look, discard the draft, or choose Save to pin to keep it as the saved look.
 
 ### Ops
 

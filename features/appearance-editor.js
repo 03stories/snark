@@ -1,6 +1,6 @@
 import * as T from '../core/tree.js';
 import {
-  APPEARANCE_SESSION, checkAppearanceSelector, compileAppearance, hasCustomAppearance, pageKey,
+  APPEARANCE_SESSION, appearanceDraftFor, checkAppearanceSelector, compileAppearance, hasCustomAppearance, pageKey,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
 
@@ -67,29 +67,33 @@ async function syncTab(tabId, session) {
   const previous = applied[tabId];
   const pin = tree.find((item) => links[item.id] === tabId && hasCustomAppearance(item) && !T.isArchived(tree, item.id));
   const page = pageKey(tab?.url);
+  const previewing = !!(page && session?.tabId === tabId && session.page === page && session.rules && session.previewing);
   let next = null;
-  if (page && session?.tabId === tabId && session.page === page && session.rules && session.previewing) {
+  if (previewing) {
     next = { documentId: session.documentId, css: stylesheet(session.rules) };
   } else if (page && pin?.appearance.page === page) {
     const { documentId, snapshot } = await runOnPage(tabId, { probe: true });
     if (snapshot.page === page) next = { documentId, css: stylesheet(pin.appearance.rules) };
   }
-  if (!previous && !next) return;
+  if (!previous && !next) return false;
   await updateStylesheet(tabId, previous, next);
   if (next) applied[tabId] = next;
   else delete applied[tabId];
   await chrome.storage.session.set({ [APPLIED]: applied });
+  return previewing;
 }
 
 async function reconcile(tabId) {
-  let session = await getSession();
+  const [tree, links, { [APPLIED]: applied = {}, [APPEARANCE_SESSION]: active }, { agentFolder }] = await Promise.all([
+    T.getTree(), T.getLinks(), chrome.storage.session.get([APPLIED, APPEARANCE_SESSION]), chrome.storage.local.get('agentFolder'),
+  ]);
+  let session = active ?? null;
   const ids = new Set();
   if (tabId != null) ids.add(tabId);
   else {
-    const [tree, links, { [APPLIED]: applied = {} }] = await Promise.all([
-      T.getTree(), T.getLinks(), chrome.storage.session.get(APPLIED),
-    ]);
-    for (const pin of tree) if (hasCustomAppearance(pin) && links[pin.id] != null) ids.add(links[pin.id]);
+    for (const pin of tree) {
+      if ((hasCustomAppearance(pin) || appearanceDraftFor(pin)) && links[pin.id] != null) ids.add(links[pin.id]);
+    }
     for (const id of Object.keys(applied)) ids.add(Number(id));
   }
   if (session && (tabId == null || session.tabId === tabId)) {
@@ -101,7 +105,42 @@ async function reconcile(tabId) {
       session = null;
     }
   }
-  for (const id of ids) await syncTab(id, session).catch(() => {});
+  for (const id of ids) {
+    if (!session && agentFolder) {
+      const pin = tree.find((item) => links[item.id] === id && appearanceDraftFor(item) && !T.isArchived(tree, item.id));
+      if (pin) {
+        const tab = await chrome.tabs.get(id).catch(() => null);
+        if (tab?.active && pageKey(tab.url) === pageKey(pin.url)) {
+          session = await openSession(pin, tab).catch(() => null);
+        }
+      }
+    }
+    await syncTab(id, session).catch(() => {});
+  }
+}
+
+async function openSession(pin, tab, existing) {
+  const page = pageKey(tab.url);
+  const { documentId, snapshot } = await runOnPage(tab.id, {});
+  if (snapshot.page !== page) throw new Error('The page changed. Start Customize page again.');
+  if (existing?.documentId === documentId && existing.pinId === pin.id && existing.page === page) {
+    await chrome.storage.session.set({ [APPEARANCE_SESSION]: { ...existing, inspection: snapshot } });
+    return existing;
+  }
+  if (existing) {
+    await chrome.storage.session.remove(APPEARANCE_SESSION);
+    await syncTab(existing.tabId, null).catch(() => {});
+  }
+  const draft = appearanceDraftFor(pin);
+  const session = {
+    id: crypto.randomUUID(), windowId: tab.windowId, pinId: pin.id, tabId: tab.id, documentId, page,
+    title: pin.title, revision: draft?.revision ?? 0, ...(draft ? { rules: draft.rules } : {}),
+    inspection: snapshot, previewing: !!draft,
+    savedRules: hasCustomAppearance(pin) ? pin.appearance.rules : null,
+  };
+  if (draft && !await syncTab(tab.id, session)) throw new Error('The page changed. Open the saved address to resume your draft.');
+  await chrome.storage.session.set({ [APPEARANCE_SESSION]: session });
+  return session;
 }
 
 async function start({ pinId, tabId, windowId }) {
@@ -112,23 +151,7 @@ async function start({ pinId, tabId, windowId }) {
   const page = pageKey(tab.url);
   if (tab.windowId !== windowId) throw new Error('Open the pin in this window first.');
   const pin = validatePin(tree, links, pinId, tabId, page);
-  const { documentId, snapshot } = await runOnPage(tabId, {});
-  if (snapshot.page !== page) throw new Error('The page changed. Start Customize page again.');
-  if (existing?.documentId === documentId && existing.pinId === pinId && existing.page === page) {
-    await chrome.storage.session.set({ [APPEARANCE_SESSION]: { ...existing, inspection: snapshot } });
-    return;
-  }
-  if (existing) {
-    await chrome.storage.session.remove(APPEARANCE_SESSION);
-    await syncTab(existing.tabId, null).catch(() => {});
-  }
-  await chrome.storage.session.set({
-    [APPEARANCE_SESSION]: {
-      id: crypto.randomUUID(), windowId, pinId, tabId, documentId, page,
-      title: pin.title, revision: 0, inspection: snapshot, previewing: false,
-      savedRules: hasCustomAppearance(pin) ? pin.appearance.rules : null,
-    },
-  });
+  return openSession(pin, tab, existing);
 }
 
 async function sidebarAction(message) {
@@ -136,6 +159,10 @@ async function sidebarAction(message) {
   const session = await getSession();
   if (!session || session.id !== message.sessionId || session.windowId !== message.windowId) throw new Error(noSession);
   if (message.action === 'discard') {
+    if (session.rules) await T.mutate((tree) => {
+      const pin = T.byId(tree, session.pinId);
+      if (pin?.appearanceDraft?.page === session.page) delete pin.appearanceDraft;
+    });
     await chrome.storage.session.remove(APPEARANCE_SESSION);
     await syncTab(session.tabId, null);
     return;
@@ -149,10 +176,11 @@ async function sidebarAction(message) {
   } else if (message.action === 'save') {
     await T.mutate((tree) => {
       const pin = T.byId(tree, session.pinId);
-      if (!pin || pageKey(pin.url) !== session.page || T.isArchived(tree, pin.id)) {
+      if (pin?.type !== 'pin' || pageKey(pin.url) !== session.page || T.isArchived(tree, pin.id)) {
         throw new Error('The pin changed. Open the saved page and start again.');
       }
       pin.appearance = { page: session.page, rules: session.rules };
+      if (pin.appearanceDraft?.page === session.page) delete pin.appearanceDraft;
     });
     await chrome.storage.session.remove(APPEARANCE_SESSION);
     await syncTab(session.tabId, null).catch(() => {});
@@ -180,10 +208,16 @@ export function applyAppearanceCommand(command) {
     compileAppearance(op.rules);
     const rules = op.rules.map(({ selector, declarations }) => ({ selector: selector.trim(), declarations }));
     const { matches } = await inspectSession(session, { rules });
-    const next = { ...session, rules, revision: session.revision + 1, previewing: true, matches };
-    await syncTab(session.tabId, next);
+    const revision = session.revision + 1;
+    await T.mutate(async (tree) => {
+      const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
+      pin.appearanceDraft = { page: session.page, revision, rules };
+    });
+    const next = { ...session, rules, revision, previewing: true };
+    next.previewing = await syncTab(session.tabId, next).catch(() => false);
     await chrome.storage.session.set({ [APPEARANCE_SESSION]: next });
-    return { status: 'ok', summary: `Previewing revision ${next.revision}`, revision: next.revision, matches, quiet: true };
+    const summary = next.previewing ? `Previewing autosaved draft ${revision}` : `Draft ${revision} autosaved. Return to the pin to preview it.`;
+    return { status: 'ok', summary, revision, matches, quiet: true };
   });
 }
 
@@ -200,6 +234,7 @@ export function init() {
     if (change.url || change.status === 'complete') schedule(id);
   });
   chrome.tabs.onRemoved.addListener(schedule);
+  chrome.tabs.onActivated.addListener(({ tabId }) => schedule(tabId));
   chrome.storage.onChanged.addListener((changes, area) => {
     if ((area === 'local' && changes.tree) || (area === 'session' && changes.pinLinks)) schedule();
     if (area === 'local' && changes.agentFolder) {

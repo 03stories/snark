@@ -22,7 +22,7 @@ after you press their shortcut, and never read the page:
 When you choose **Customize page** and allow access to the site, Snark writes a structural page snapshot
 to your Agent folder, including element selectors, layout details and selected computed styles.
 The inspector omits page text, form values, embedded frames and scripts. Focused inspection results
-are kept in the folder's `processed/` history. The extension stores saved appearance rules locally
+are kept in the folder's `processed/` history. The extension stores appearance drafts and saved rules locally
 and applies them to the linked pin's page.
 
 ## What Snark stores, and where

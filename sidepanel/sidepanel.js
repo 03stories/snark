@@ -2,7 +2,7 @@ import { FEATURES } from '../features/registry.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import {
-  APPEARANCE_SESSION, DEEP_BLUE, X_ACCESS, accessFor, hasCustomAppearance, hasDeepBlue, isXHome, pageKey,
+  APPEARANCE_SESSION, DEEP_BLUE, X_ACCESS, accessFor, appearanceDraftFor, hasCustomAppearance, hasDeepBlue, isXHome, pageKey,
 } from '../core/pin-appearance.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
@@ -967,7 +967,7 @@ function renderAppearance() {
 
   let status = 'Page inspection is ready in the Agent folder.';
   if (session.rules) {
-    status = `${session.previewing ? 'Previewing' : 'Comparing with the saved page'} · Draft ${session.revision}`;
+    status = `${session.previewing ? 'Previewing' : 'Showing saved look'} · Autosaved draft ${session.revision}`;
   }
   editor.innerHTML = `<div class="appearance-head">
     <strong>Customize page</strong><span class="muted" title="${esc(session.page)}">${esc(shortUrl(session.page))}</span>
@@ -1049,7 +1049,8 @@ function menuFor(row) {
       { label: 'Edit pinned URL…', run: () => startRename(row, p.url, (v) => T.updateNode(id, { url: normalizeUrl(v) }), { selector: '.sub' }) },
       { label: 'Go back to pinned URL', disabled: !drifted, run: () => T.resetPin(id) },
       ...(pageKey(p.url) ? [{
-        label: 'Customize page…', disabled: !tab || tab.windowId !== windowId || pageKey(tab.url) !== pageKey(p.url),
+        label: appearanceDraftFor(p) ? 'Resume page draft…' : 'Customize page…',
+        disabled: !tab || tab.windowId !== windowId || pageKey(tab.url) !== pageKey(p.url),
         run: () => startAppearance(p, tab),
       }] : []),
       ...(isXHome(p.url) && !hasCustomAppearance(p) ? [{ label: 'Use deep blue background', run: () => applyDeepBlue(id) }] : []),

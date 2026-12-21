@@ -145,8 +145,9 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 2. Choose **Copy agent prompt** and paste it into a chat whose agent has access to the connected folder.
    Ask for a visual change. Snark exposes a compact page inspection in `state.json`, and the agent can
    inspect specific regions and submit stylesheet previews through `inbox/`.
-3. Refine the preview in chat. Use **Compare** to see the previously saved appearance and **Save to pin**
-   to keep the current draft. **Discard** restores the previously saved appearance.
+3. Refine the preview in chat. Snark autosaves each draft on the pin and resumes it when you return to
+   the pinned page. Use **Compare** to see the saved appearance, **Save to pin** to make the draft the
+   saved appearance, or **Discard** to clear the draft and restore the saved look.
 
 The sparkle marks saved changes. **Restore default appearance** on the pin clears its saved look.
 
