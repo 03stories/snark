@@ -95,11 +95,12 @@ export async function gatherSnapshot(getAll) {
     ...(site?.controls?.length ? { siteControls: site.controls } : {}),
     ...(page?.rules ? { pageRules: page.rules } : {}),
     ...(page?.sliderBindings?.length ? { pageSliderBindings: page.sliderBindings } : {}),
+    ...(page?.viewer ? { pageViewer: page.viewer } : {}),
     ...(site?.draft && active.scope !== 'site' ? { siteDraft: site.draft } : {}),
     ...(page?.draft && active.scope !== 'page' ? { pageDraft: page.draft } : {}),
     revision: active.revision, previewing: active.previewing,
     ...(active.scope === 'site' ? { controls: active.controls ?? [] } : {}),
-    ...(active.scope === 'page' ? { sliderBindings: active.sliderBindings ?? [] } : {}),
+    ...(active.scope === 'page' ? { sliderBindings: active.sliderBindings ?? [], viewer: active.viewer ?? null } : {}),
     rules: active.rules ?? active.savedRules, inspection: active.inspection,
   };
   return buildSnapshot({

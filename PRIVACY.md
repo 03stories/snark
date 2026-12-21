@@ -25,6 +25,9 @@ The inspector omits page text, form values, embedded frames and scripts. Focused
 are kept in the folder's `processed/` history. The extension stores appearance drafts and saved rules locally
 and applies them at the chosen scope: the linked pin, the site's pages, or an individual page on a styled site.
 
+An inbox-style design can use a link in a clicked row to open the corresponding item in the right pane
+of an existing Chrome split. Snark uses the link for that navigation and does not log which rows you open.
+
 ## What Snark stores, and where
 In Chrome's extension storage, on your computer:
 - your spaces, folders, pinned tabs (title, URL and any saved appearance) and favorites

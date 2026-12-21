@@ -1,9 +1,13 @@
 // Executed in Chrome's isolated world. Return a small structural view of the live main document.
-export function describePage({ selector, rules, probe } = {}) {
+export function describePage({ selector, rules, probe, viewer } = {}) {
   const page = location.origin + location.pathname;
   if (probe) return { page };
   if (rules) {
     try {
+      if (viewer) {
+        document.querySelector(viewer.rowSelector);
+        document.querySelector(viewer.linkSelector);
+      }
       const matches = rules.map(({ selector, declarations }) => {
         for (const [property, value] of Object.entries(declarations)) {
           if (!CSS.supports(property, value)) throw new Error(`Invalid value for ${property} on ${selector}.`);

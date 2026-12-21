@@ -5,6 +5,7 @@ import {
   pageSliderBindings, resolveAppearanceControls, resolvePageAppearance, saveAppearanceControls, validControlValue,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
+import { configureViewer, findViewerTab, normalizeViewer, openViewerLink } from './appearance-viewer.js';
 
 const APPLIED = 'pinAppearanceApplied';
 const origin = 'USER';
@@ -89,6 +90,27 @@ async function updateStylesheet(tabId, previous, next) {
   }
 }
 
+async function syncViewer(tab, previous, next, config) {
+  const peer = next && config ? await findViewerTab(tab) : null;
+  const viewer = peer ? { ...normalizeViewer(config), page: pageKey(tab.url), tabId: peer.id } : null;
+  if (viewer && previous?.documentId === next.documentId && previous.viewer
+      && Object.entries(viewer).every(([key, value]) => previous.viewer[key] === value)) {
+    next.viewer = viewer;
+    return;
+  }
+  if (previous?.viewer && (!viewer || previous.documentId !== next.documentId)) {
+    await chrome.scripting.executeScript({
+      target: { tabId: tab?.id, documentIds: [previous.documentId] }, func: configureViewer, args: [null],
+    }).catch(() => {});
+  }
+  if (viewer) {
+    const [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id, documentIds: [next.documentId] }, func: configureViewer, args: [viewer],
+    }).catch(() => []);
+    if (result?.result === true) next.viewer = viewer;
+  }
+}
+
 async function syncTab(tabId, session) {
   const [{ [APPLIED]: applied = {} }, tree, links, tab, sites] = await Promise.all([
     chrome.storage.session.get(APPLIED), T.getTree(), T.getLinks(), chrome.tabs.get(tabId).catch(() => null), getSites(),
@@ -120,6 +142,7 @@ async function syncTab(tabId, session) {
   }
   if (!previous && !next) return false;
   await updateStylesheet(tabId, previous, next);
+  if (tab && (pageLook?.viewer || previous?.viewer)) await syncViewer(tab, previous, next, pageLook?.viewer).catch(() => {});
   if (next) applied[tabId] = next;
   else delete applied[tabId];
   await chrome.storage.session.set({ [APPLIED]: applied });
@@ -133,7 +156,12 @@ async function reconcile(tabId) {
   ]);
   let session = active ?? null;
   const ids = new Set();
-  if (tabId != null) ids.add(tabId);
+  if (tabId != null) {
+    ids.add(tabId);
+    for (const [sourceId, entry] of Object.entries(applied)) {
+      if (entry.viewer?.tabId === tabId) ids.add(Number(sourceId));
+    }
+  }
   else {
     for (const pin of tree) {
       if ((hasCustomAppearance(pin) || appearanceDraftFor(pin)) && links[pin.id] != null) ids.add(links[pin.id]);
@@ -187,7 +215,7 @@ async function openSession(tab, scope, pin, site, existing) {
     id: crypto.randomUUID(), windowId: tab.windowId, pinId: pin?.id ?? null, tabId: tab.id, documentId, page, scope,
     title: pin?.title ?? tab.title ?? page, revision: draft?.revision ?? 0, ...(draft ? { rules: draft.rules } : {}),
     ...(scope === 'site' ? { controls: (draft ?? target)?.controls ?? [] } : {}),
-    ...(scope === 'page' ? { sliderBindings: (draft ?? target)?.sliderBindings ?? [] } : {}),
+    ...(scope === 'page' ? { sliderBindings: (draft ?? target)?.sliderBindings ?? [], viewer: (draft ?? target)?.viewer ?? null } : {}),
     inspection: snapshot, previewing: !!draft,
     savedRules: pin ? (hasCustomAppearance(pin) ? pin.appearance.rules : null) : target?.rules ?? null,
   };
@@ -274,6 +302,8 @@ async function sidebarAction(message) {
     } else if (scope === 'page') await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => {
       page.rules = session.rules;
       page.sliderBindings = session.sliderBindings ?? [];
+      if (session.viewer) page.viewer = session.viewer;
+      else delete page.viewer;
       delete page.draft;
     }));
     else await T.mutate(async (tree) => {
@@ -297,7 +327,7 @@ async function previewDraft(session, rules, controls) {
   const revision = session.revision + 1;
   const scope = session.scope ?? 'pin';
   const draft = { page: session.page, revision, rules, ...(scope === 'site' ? { controls } : {}),
-    ...(scope === 'page' ? { sliderBindings: session.sliderBindings ?? [] } : {}) };
+    ...(scope === 'page' ? { sliderBindings: session.sliderBindings ?? [], viewer: session.viewer ?? null } : {}) };
   if (scope === 'pin') await T.mutate(async (tree) => {
     const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
     pin.appearanceDraft = draft;
@@ -352,6 +382,7 @@ export function applyAppearanceCommand(command) {
         ...session, scope, revision: Math.max(session.revision, look?.draft?.revision ?? 0),
         controls: scope === 'site' ? (look?.draft ?? look)?.controls ?? [] : [],
         sliderBindings: scope === 'page' ? (look?.draft ?? look)?.sliderBindings ?? [] : [],
+        viewer: scope === 'page' ? (look?.draft ?? look)?.viewer ?? null : null,
         savedRules: look?.rules ?? null,
       };
     }
@@ -359,14 +390,16 @@ export function applyAppearanceCommand(command) {
     const rules = op.rules.map(({ selector, declarations }) => ({ selector: selector.trim(), declarations }));
     if (Object.hasOwn(op, 'controls') && scope !== 'site') throw new Error('Controls belong to site-scope previews.');
     if (Object.hasOwn(op, 'sliderBindings') && scope !== 'page') throw new Error('Use sliderBindings in a page preview.');
+    if (Object.hasOwn(op, 'viewer') && scope !== 'page') throw new Error('Use viewer in a page preview.');
     if (scope === 'page') destination = {
       ...destination,
       sliderBindings: pageSliderBindings(Object.hasOwn(op, 'sliderBindings') ? op.sliderBindings : destination.sliderBindings ?? [], rules),
+      viewer: Object.hasOwn(op, 'viewer') ? normalizeViewer(op.viewer) : destination.viewer ?? null,
     };
     const controls = appearanceControls(
       Object.hasOwn(op, 'controls') ? op.controls : destination.controls ?? [], rules, destination.controls,
     );
-    const { matches } = await inspectSession(session, { rules });
+    const { matches } = await inspectSession(session, { rules, viewer: destination.viewer });
     const { revision, previewing } = await previewDraft(destination, rules, controls);
     const summary = previewing ? `Previewing autosaved draft ${revision}` : `Draft ${revision} autosaved. Return to the pin to preview it.`;
     return { status: 'ok', summary, revision, matches, quiet: true };
@@ -376,6 +409,13 @@ export function applyAppearanceCommand(command) {
 export function init() {
   const schedule = (id) => enqueue(() => reconcile(id)).catch(() => {});
   chrome.runtime.onMessage.addListener((message, sender, reply) => {
+    if (message?.target === 'appearance-viewer' && sender.tab?.id != null) {
+      enqueue(async () => {
+        const { [APPLIED]: applied = {} } = await chrome.storage.session.get(APPLIED);
+        return openViewerLink(sender, applied[sender.tab.id], message.href);
+      }).then((opened) => reply({ opened }), () => reply({ opened: false }));
+      return true;
+    }
     if (message?.target !== 'appearance-editor' || sender.url !== chrome.runtime.getURL('sidepanel/sidepanel.html')) return;
     enqueue(() => sidebarAction(message)).then(
       () => reply({ ok: true }), (error) => reply({ error: error.message }),
@@ -383,7 +423,8 @@ export function init() {
     return true;
   });
   chrome.tabs.onUpdated.addListener((id, change) => {
-    if (change.url || change.status === 'complete') schedule(id);
+    if (change.splitViewId !== undefined) schedule();
+    else if (change.url || change.status === 'complete') schedule(id);
   });
   chrome.tabs.onRemoved.addListener(schedule);
   chrome.tabs.onActivated.addListener(({ tabId }) => schedule(tabId));

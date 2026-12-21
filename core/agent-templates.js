@@ -6,6 +6,7 @@ import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
+  '485bdd50f73c0f66177d7bc73a9305194449762d4a6c5c35413f50fb75f05a60', // AGENTS.md v20
   '2b36c51b1b1f50984e8fe8a7fb26705ea039a186384af46464baedcef93d8ab0', // AGENTS.md v19
   '8fe6c3035bb855423068a95ecb56030e30c6516ba28d09aabeea5b712eebc5de', // AGENTS.md v18
   '352b034b01c0bece024c9873daf408161d185155bf9f590a98b54c97e7dfed8e', // AGENTS.md v17
@@ -27,7 +28,7 @@ export const AGENTS_MD_REPLACEABLE = [
   '77eb9e716243b51b300d77cbb91fb527ba6d08d8c171be9f87476bea9a0672b5', // AGENTS.md v13
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v20. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v21. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -182,6 +183,14 @@ the page rules. Bind the matching line heights and row heights when the layout d
 Snark uses the same slider value for the site and page rules. Omit \`sliderBindings\` to keep the
 current bindings, or send an empty array to remove them. Unavailable sliders leave base values in use.
 
+For an inbox-style page, a page preview can include
+\`"viewer":{"rowSelector":".result-row","linkSelector":"a.permalink"}\`.
+When the list is on the left of an existing Chrome split with a same-origin tab on the right, a
+plain row click opens its matching link in the right pane. Choose a selector for the row and a
+selector for a real permalink within it. The selected row can be styled with
+\`[data-snark-viewer-selected]\`. Omit \`viewer\` to keep the current mapping, or use \`null\` to remove it.
+The page overview lists the saved mapping as \`pageViewer\` and the active mapping as \`viewer\`.
+
 ### Ops
 
 **createSpace** creates a space, optionally with contents.
@@ -320,6 +329,10 @@ export function schemaJson() {
               session: { type: 'string' }, baseRevision: { type: 'integer', minimum: 0 },
               scope: { enum: ['page', 'site'] },
               rules: { type: 'array', minItems: 1, maxItems: 40, items: appearanceRule },
+              viewer: { type: ['object', 'null'], required: ['rowSelector', 'linkSelector'], properties: {
+                rowSelector: { type: 'string', maxLength: 420 },
+                linkSelector: { type: 'string', maxLength: 420 },
+              } },
               sliderBindings: { type: 'array', maxItems: 30, items: {
                 type: 'object', required: ['control', 'selector', 'property'], properties: {
                   control: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' },
