@@ -1,4 +1,9 @@
-export const YOUTUBE_WATCH_PAGE = 'https://www.youtube.com/watch';
+const YOUTUBE_ORIGIN = 'https://www.youtube.com';
+export const YOUTUBE_WATCH_PAGE = `${YOUTUBE_ORIGIN}/watch`;
+
+export function isYouTubePage(url) {
+  return URL.canParse(url) && new URL(url).origin === YOUTUBE_ORIGIN;
+}
 
 // Runs in Snark's isolated world. Only click the player's enabled, visible Skip ad button.
 export function configureYouTubeAdSkip(enabled, watchPage) {

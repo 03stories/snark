@@ -5,7 +5,7 @@ import {
   pageSliderBindings, resolveAppearanceControls, resolvePageAppearance, saveAppearanceControls, validControlValue,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
-import { configureYouTubeAdSkip, YOUTUBE_WATCH_PAGE } from './youtube-ad-skip.js';
+import { configureYouTubeAdSkip, isYouTubePage, YOUTUBE_WATCH_PAGE } from './youtube-ad-skip.js';
 
 const APPLIED = 'pinAppearanceApplied';
 const origin = 'USER';
@@ -238,8 +238,8 @@ async function sidebarAction(message) {
     if (!siteAppearanceFor(await getSites(), tab.url)) return;
     if (message.action === 'toggle-site') await changeSite(host, (site) => { site.enabled = site.enabled === false; });
     else if (message.action === 'set-youtube-ad-skip') {
-      if (pageKey(tab.url) !== YOUTUBE_WATCH_PAGE || typeof message.value !== 'boolean') {
-        throw new Error('Open a YouTube video to change ad skipping.');
+      if (!isYouTubePage(tab.url) || typeof message.value !== 'boolean') {
+        throw new Error('Open YouTube to change ad skipping.');
       }
       await changeSite(host, (site) => {
         if (site.enabled === false) throw new Error('Turn the design on to use ad skipping.');

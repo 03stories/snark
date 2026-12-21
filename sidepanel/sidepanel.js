@@ -1,5 +1,5 @@
 import { FEATURES } from '../features/registry.js';
-import { YOUTUBE_WATCH_PAGE } from '../features/youtube-ad-skip.js';
+import { isYouTubePage } from '../features/youtube-ad-skip.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import {
@@ -1047,7 +1047,7 @@ function renderAppearance() {
     updateAppearanceCard(editor, `${header}<div id="design-details" hidden></div>`);
     return;
   }
-  const playback = site && pageKey(active?.url) === YOUTUBE_WATCH_PAGE ? `<div class="appearance-settings">
+  const playback = site && isYouTubePage(active?.url) ? `<div class="appearance-settings">
     <div class="appearance-setting"><span>Auto-skip skippable ads</span>
       ${appearanceSwitch('Auto-skip skippable ads', site.skipYouTubeAds === true, 'appearance-set-youtube-ad-skip', '', site.enabled === false)}
     </div></div>` : '';

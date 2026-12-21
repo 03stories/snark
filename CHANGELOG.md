@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- YouTube watch designs can automatically press YouTube’s Skip ad button when it becomes available. Enable **Auto-skip skippable ads** in the Design card.
+- Enable **Auto-skip skippable ads** from the Design card anywhere on YouTube to press Skip ad automatically during playback.
 - A site’s text-size slider can also resize matching text and rows in individual page designs.
 - The Customize Site prompt asks for creative direction and guides agents toward live inspector choices. Draft-only choices keep the selected look when you save.
 - Site looks can include switches, sliders, and dropdowns that you can tweak directly in the sidebar. The site appearance switch now shows its state visually.
