@@ -6,6 +6,7 @@ import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
+  '352b034b01c0bece024c9873daf408161d185155bf9f590a98b54c97e7dfed8e', // AGENTS.md v17
   '1d03ea973ce1c171c411a55481d1366ea275af2531a58b6977f444f935ed6a3d', // AGENTS.md v16
   '420ae4f6a7447e149f90db9cde9bb3a89354606b587f1039363a2af5d2a383eb', // AGENTS.md v15
   'c35a00d7e00174556c20e12c8863cf99eae0a9653d9341679e9624262b7fb9b6', // AGENTS.md v14
@@ -24,7 +25,7 @@ export const AGENTS_MD_REPLACEABLE = [
   '77eb9e716243b51b300d77cbb91fb527ba6d08d8c171be9f87476bea9a0672b5', // AGENTS.md v13
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v17. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v18. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -101,7 +102,7 @@ re-sending a command is safe.
 
 ### Customize a site or page
 
-1. The user opens a tab or pin, chooses **Customize Site**, and allows access to that site.
+1. The user opens a tab or pin, chooses **Customize Design**, and allows access to that site.
    Start with their creative direction. If they haven't provided it, ask what the site should feel
    like, what gets in their way, or whether they have a reference. Wait for direction before previewing.
 2. Read \`appearanceSession\` in \`state.json\`. It contains the session \`id\`, page, \`revision\`, an inspection
@@ -134,10 +135,14 @@ re-sending a command is safe.
    page, read the current session ID and revision again before issuing a command. The user can
    compare with the saved look, discard the draft, or save it to the pin, site, or page.
 
-For an existing site look, the user can choose **Customize page** or **Edit site look** in Snark.
-Review the session scope before previewing. For a page session, send only page-specific overrides in
-the rule list. Snark applies those overrides over the siteRules in the snapshot. For a site session,
-send the complete sitewide rule list as usual.
+Choose the preview scope from the user's intent. Send \`"scope":"page"\` for changes to a particular
+page or layout, even if there is no saved site look yet. Send \`"scope":"site"\` for changes the user
+wants across the host. The sidebar identifies where the preview will be saved.
+For a page preview, build from \`pageDraft.rules\` or \`pageRules\` when switching scope, and send only
+page overrides. Use \`siteRules\` as design context and inspect the current page for its actual markup.
+For a site preview, use \`siteDraft.rules\` or \`siteRules\` when switching and send the complete site rule list.
+Read the current \`revision\` from the session either way. Existing drafts for the other scope are kept.
+Omit \`scope\` to continue editing the current draft, where \`rules\` is the current rule list.
 
 For meaningful design decisions, normally give the user a small set of inspector controls in a
 coherent live preview. Use draft choices to compare approaches and persistent controls for settings
@@ -200,7 +205,7 @@ unused color for a new space. Snark randomly reuses a color once all nine are in
 
 For a pin saved at \`https://x.com/home\`, set \`"background": "deep-blue"\` or use
 \`"background": null\` to restore X’s default. The pin snapshot shows the saved background.
-This legacy pin setting uses the X permission granted by **Customize Site**.
+This legacy pin setting uses the X permission granted by **Customize Design**.
 
 **move** moves a pin or folder: \`{ "op": "move", "id": "<id>", "to": { "space": "Research", "path": ["Reading"] }, "position": "top" }\`
 
@@ -305,6 +310,7 @@ export function schemaJson() {
             op('inspectPage', { session: { type: 'string' }, selector: { type: 'string', maxLength: 420 } }, ['session']),
             op('previewAppearance', {
               session: { type: 'string' }, baseRevision: { type: 'integer', minimum: 0 },
+              scope: { enum: ['page', 'site'] },
               rules: { type: 'array', minItems: 1, maxItems: 40, items: appearanceRule },
               controls: { type: 'array', maxItems: 6, items: { oneOf: [
                 { type: 'object', required: ['id', 'label', 'type', 'default', 'hide'], properties: {

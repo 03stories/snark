@@ -3,7 +3,7 @@
 // and runs in the background service worker, so state.json stays current with the sidebar closed.
 
 import * as T from './tree.js';
-import { APPEARANCE_SESSION, SITE_APPEARANCES, hasCustomAppearance, hasDeepBlue, siteAppearanceFor } from './pin-appearance.js';
+import { APPEARANCE_SESSION, SITE_APPEARANCES, hasCustomAppearance, hasDeepBlue, pageAppearanceFor, siteAppearanceFor } from './pin-appearance.js';
 import { themeKeyFor } from '../sidepanel/themes.js';
 
 /** Spaces = top-level folders (matched to a window's tab group by title) + any other groups in it. */
@@ -87,10 +87,14 @@ export async function gatherSnapshot(getAll) {
   ]);
   const active = session[APPEARANCE_SESSION];
   const site = siteAppearanceFor(local[SITE_APPEARANCES], active?.page);
+  const page = pageAppearanceFor(site, active?.page);
   const appearanceSession = active && {
     id: active.id, pinId: active.pinId, title: active.title, page: active.page,
     scope: active.scope ?? 'pin',
     ...(site?.rules ? { siteRules: site.rules } : {}),
+    ...(page?.rules ? { pageRules: page.rules } : {}),
+    ...(site?.draft && active.scope !== 'site' ? { siteDraft: site.draft } : {}),
+    ...(page?.draft && active.scope !== 'page' ? { pageDraft: page.draft } : {}),
     revision: active.revision, previewing: active.previewing,
     ...(active.scope === 'site' ? { controls: active.controls ?? [] } : {}),
     rules: active.rules ?? active.savedRules, inspection: active.inspection,

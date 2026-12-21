@@ -8,8 +8,7 @@ test('the site menu replaces the preset and the card persists its switch and con
   await seed(panel, [space('work', 'Work'), home]);
   await row(panel, 'x').click({ button: 'right' });
   const menu = panel.locator('#menu');
-  await menu.getByRole('button', { name: 'Customize Site', exact: true }).waitFor();
-  await menu.getByRole('button', { name: 'Customize page', exact: true }).waitFor();
+  await menu.getByRole('button', { name: 'Customize Design', exact: true }).waitFor();
   assert.equal(await menu.getByRole('button', { name: /deep blue/i }).count(), 0);
   await panel.keyboard.press('Escape');
 
@@ -24,7 +23,8 @@ test('the site menu replaces the preset and the card persists its switch and con
 
   const card = panel.getByRole('region', { name: 'Page appearance' });
   const toggle = card.getByRole('switch', { name: `Site appearance for ${host}` });
-  await toggle.getByText('On', { exact: true }).waitFor();
+  await card.getByRole('button', { name: 'Customize Design', exact: true }).waitFor();
+  await card.getByRole('switch', { checked: true }).waitFor();
   await toggle.click();
   await card.getByRole('switch', { checked: false }).waitFor();
   await pollChrome(panel, async (host) => {

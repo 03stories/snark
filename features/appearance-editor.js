@@ -16,7 +16,7 @@ function stylesheet({ page, pin, site, hidden }) {
   return `@layer ${layers.join(', ')};\n${layers.map((layer, i) => rules[i]?.length
     ? `@layer ${layer} {\n${compileAppearance(rules[i])}\n}` : '').join('\n')}`;
 }
-const noSession = 'Start Customize page from the Snark sidebar, then read state.json again.';
+const noSession = 'Choose Customize Design in Snark, then read state.json again.';
 let queue = Promise.resolve();
 
 function enqueue(work) {
@@ -70,13 +70,10 @@ function validatePin(tree, links, pinId, tabId, page) {
 
 async function inspectSession(session, args) {
   const tab = await chrome.tabs.get(session.tabId);
-  if (pageKey(tab.url) !== session.page) throw new Error('The page changed. Start Customize page again.');
+  if (pageKey(tab.url) !== session.page) throw new Error('The page changed. Open Customize Design again.');
   if (session.pinId) validatePin(await T.getTree(), await T.getLinks(), session.pinId, tab.id, session.page);
-  else if (session.scope === 'page' && !siteAppearanceFor(await getSites(), tab.url)?.rules) {
-    throw new Error('Save a sitewide look before editing this page.');
-  }
   const { snapshot } = await runOnPage(tab.id, args, session.documentId);
-  if (snapshot.page !== session.page) throw new Error('The page changed. Start Customize page again.');
+  if (snapshot.page !== session.page) throw new Error('The page changed. Open Customize Design again.');
   return snapshot;
 }
 
@@ -172,7 +169,7 @@ async function reconcile(tabId) {
 async function openSession(tab, scope, pin, site, existing) {
   const page = pageKey(tab.url);
   const { documentId, snapshot } = await runOnPage(tab.id, {});
-  if (snapshot.page !== page) throw new Error('The page changed. Start Customize page again.');
+  if (snapshot.page !== page) throw new Error('The page changed. Open Customize Design again.');
   if (existing?.documentId === documentId && existing.pinId === (pin?.id ?? null)
       && (existing.scope ?? 'pin') === scope && existing.page === page) {
     await chrome.storage.session.set({ [APPEARANCE_SESSION]: { ...existing, inspection: snapshot } });
@@ -204,8 +201,14 @@ async function start({ pinId, tabId, windowId, scope = 'pin' }) {
   const page = pageKey(tab.url);
   if (!page || tab.windowId !== windowId) throw new Error('Open a web page in this window first.');
   const site = siteAppearanceFor(await getSites(), page);
+  if (scope === 'design') {
+    if (existing?.tabId === tabId && existing.page === page && existing.scope !== 'pin') {
+      return openSession(tab, existing.scope, null, site, existing);
+    }
+    return openSession(tab, pageAppearanceFor(site, page)?.draft ? 'page' : 'site', null, site, existing);
+  }
   if (scope === 'pin') return openSession(tab, scope, validatePin(tree, links, pinId, tabId, page), site, existing);
-  if (scope !== 'site' && (scope !== 'page' || !site?.rules)) throw new Error('Save a sitewide look before editing this page.');
+  if (scope !== 'site' && scope !== 'page') throw new Error('Unknown design scope.');
   return openSession(tab, scope, null, site, existing);
 }
 
@@ -218,7 +221,7 @@ async function sidebarAction(message) {
         || (message.action === 'clear-page' && pageKey(tab.url) !== message.page)) {
       throw new Error('The active page changed. Try again from the site appearance card.');
     }
-    if (!siteAppearanceFor(await getSites(), tab.url)?.rules) return;
+    if (!siteAppearanceFor(await getSites(), tab.url)) return;
     if (message.action === 'toggle-site') await changeSite(host, (site) => { site.enabled = site.enabled === false; });
     else if (message.action === 'set-saved-control') {
       await changeSite(host, (site) => {
@@ -337,14 +340,28 @@ export function applyAppearanceCommand(command) {
     }
 
     if (op.baseRevision !== session.revision) throw new Error('The draft changed. Read state.json for the current revision and rules.');
+    const scope = op.scope ?? session.scope ?? 'pin';
+    if (Object.hasOwn(op, 'scope') && (!['page', 'site'].includes(op.scope) || session.pinId)) {
+      throw new Error('Choose page or site scope in a Customize Design session.');
+    }
+    let destination = session;
+    if (scope !== (session.scope ?? 'pin')) {
+      const site = siteAppearanceFor(await getSites(), session.page);
+      const look = scope === 'site' ? site : pageAppearanceFor(site, session.page);
+      destination = {
+        ...session, scope, revision: Math.max(session.revision, look?.draft?.revision ?? 0),
+        controls: scope === 'site' ? (look?.draft ?? look)?.controls ?? [] : [],
+        savedRules: look?.rules ?? null,
+      };
+    }
     compileAppearance(op.rules);
     const rules = op.rules.map(({ selector, declarations }) => ({ selector: selector.trim(), declarations }));
-    if (Object.hasOwn(op, 'controls') && session.scope !== 'site') throw new Error('Use Customize Site to add controls.');
+    if (Object.hasOwn(op, 'controls') && scope !== 'site') throw new Error('Controls belong to site-scope previews.');
     const controls = appearanceControls(
-      Object.hasOwn(op, 'controls') ? op.controls : session.controls ?? [], rules, session.controls,
+      Object.hasOwn(op, 'controls') ? op.controls : destination.controls ?? [], rules, destination.controls,
     );
     const { matches } = await inspectSession(session, { rules });
-    const { revision, previewing } = await previewDraft(session, rules, controls);
+    const { revision, previewing } = await previewDraft(destination, rules, controls);
     const summary = previewing ? `Previewing autosaved draft ${revision}` : `Draft ${revision} autosaved. Return to the pin to preview it.`;
     return { status: 'ok', summary, revision, matches, quiet: true };
   });

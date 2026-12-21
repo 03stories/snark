@@ -2,7 +2,7 @@ import { FEATURES } from '../features/registry.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
 import {
-  APPEARANCE_SESSION, SITE_APPEARANCES, accessFor, appearanceHost,
+  APPEARANCE_SESSION, SITE_APPEARANCES, appearanceHost,
   hasCustomAppearance, hasDeepBlue, pageAppearanceFor, pageKey, siteAppearanceFor,
 } from '../core/pin-appearance.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
@@ -332,7 +332,8 @@ function pinHtml(p, depth) {
   const currentTitle = drifted ? esc(tab.title || shortUrl(tab.url)) : '';
   const savedLabel = `${icoImg(p.url, tab)}<span>${esc(p.title)}</span>`;
   const site = siteAppearanceFor(state.sites, p.url);
-  const styled = hasCustomAppearance(p) || (site?.rules ? site.enabled !== false : hasDeepBlue(p));
+  const styled = hasCustomAppearance(p)
+    || (site?.rules || pageAppearanceFor(site, tab?.url ?? p.url)?.rules ? site.enabled !== false : hasDeepBlue(p));
   const noteHtml = p.note ? `<span class="note">${esc(p.note)}</span>` : '';
   return `<div class="row pin ${open ? 'open' : 'closed'}${drifted ? ' drifted' : ''}${active ? ' active' : ''}"
        data-kind="pin" data-id="${p.id}" draggable="true" style="--d:${depth}">
@@ -1027,11 +1028,11 @@ function renderAppearance() {
   const session = state.appearance;
   const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
   const site = siteAppearanceFor(state.sites, active?.url);
+  const page = pageAppearanceFor(site, active?.url);
   const inSession = session?.windowId === windowId && session.tabId === active?.id;
-  editor.hidden = !inSession && !site?.rules;
+  editor.hidden = !inSession && !site?.rules && !page?.rules && !page?.draft && !site?.draft;
   if (editor.hidden) { updateAppearanceCard(editor, ''); return; }
   if (!inSession) {
-    const page = pageAppearanceFor(site, active.url);
     const host = appearanceHost(active.url);
     const enabled = site.enabled !== false;
     updateAppearanceCard(editor, `<div class="appearance-head">
@@ -1046,15 +1047,14 @@ function renderAppearance() {
       <button class="danger" data-act="appearance-clear-site">Remove</button>
       <button data-act="appearance-cancel-remove">Cancel</button>
     </div>` : `${renderSiteControls(site.controls, !enabled)}<div class="appearance-actions">
-      <button data-act="appearance-start-page">${page?.draft ? 'Resume page draft' : 'Customize page'}</button>
-      <button data-act="appearance-start-site">${site.draft ? 'Resume site draft' : 'Edit site look'}</button>
+      <button data-act="appearance-start-design">Customize Design</button>
       ${page?.rules ? '<button data-act="appearance-clear-page">Reset page look</button>' : ''}
     </div>`}`);
     return;
   }
 
   const scope = session.scope ?? 'pin';
-  const heading = scope === 'site' ? 'Customize site' : 'Customize page';
+  const heading = 'Customize Design';
   const saveLabel = scope === 'pin' ? 'Save to pin' : scope === 'site' ? 'Save for site' : 'Save for this page';
   let status = 'Page inspection is ready in the Agent folder.';
   if (session.rules) {
@@ -1107,17 +1107,17 @@ $('#appearance-editor').addEventListener('change', ({ target }) => {
   if (target.matches('select[data-control], input[type="radio"][data-control]')) setAppearanceControl(target, target.value);
 });
 
-async function startAppearance(pin, tab, scope = 'pin') {
+async function startAppearance(tab) {
   try {
     if (agent.status !== 'ok') {
       setView('settings');
       showNotice('Connect the Agent folder to customize this page.', { error: true });
       return;
     }
-    const access = scope === 'site' ? siteAccessFor(tab.url) : accessFor(tab.url);
+    const access = siteAccessFor(tab.url);
     if (!access || !await chrome.permissions.request(access)) return;
     await chrome.tabs.update(tab.id, { active: true });
-    await appearanceAction('start', { pinId: pin?.id ?? null, tabId: tab.id, scope });
+    await appearanceAction('start', { tabId: tab.id, scope: 'design' });
   } catch (error) {
     showNotice(esc(error.message), { error: true });
   }
@@ -1131,9 +1131,7 @@ function siteAccessFor(url) {
 async function handleAppearanceClick(action) {
   try {
     const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
-    if (action === 'start-page' || action === 'start-site') {
-      return startAppearance(null, active, action === 'start-page' ? 'page' : 'site');
-    }
+    if (action === 'start-design') return startAppearance(active);
     if (action === 'confirm-remove' || action === 'cancel-remove') {
       removeSiteHost = action === 'confirm-remove' ? appearanceHost(active.url) : null;
       renderAppearance();
@@ -1143,7 +1141,7 @@ async function handleAppearanceClick(action) {
     if (action === 'toggle-site' || action === 'clear-site' || action === 'clear-page') {
       const host = appearanceHost(active.url);
       if (action === 'clear-site' && removeSiteHost !== host) return;
-      if (action === 'clear-page' && !confirm('Reset this page to the sitewide appearance?')) return;
+      if (action === 'clear-page' && !confirm('Remove the design changes for this page?')) return;
       await appearanceAction(action, { tabId: active.id, host, page: pageKey(active.url) });
       removeSiteHost = null;
       return;
@@ -1151,8 +1149,8 @@ async function handleAppearanceClick(action) {
     if (action === 'copy') {
       const { page, title, scope } = state.appearance;
       await navigator.clipboard.writeText(
-        scope === 'site'
-          ? `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent Folder. Ask what I want the site to feel like, what gets in my way, and whether I have a reference. Wait for my creative direction before previewing. Start from the page overview, then use inspectPage on the regions that matter to my direction. Send a coherent previewAppearance draft with a few inspector controls for meaningful design choices. Use draft choices to help me compare, and persistent controls for settings I’ll want to revisit. Apply clear requests and layout fixes directly. I’ll save the look from the Snark sidebar.`
+        scope !== 'pin'
+          ? `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent Folder. If I haven’t given creative direction, ask what I want the design to feel like or what gets in my way. Start from the page overview, then use inspectPage on the relevant regions. In previewAppearance, choose page scope for changes to this page’s layout and site scope for changes intended across the host. Adapt existing patterns when I refer to another page’s look. Offer inspector choices for meaningful site design decisions. Apply clear requests and layout fixes directly. I’ll save the look from the Snark sidebar.`
           : `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent folder. Inspect a region with inspectPage when needed, then send previewAppearance commands as I describe changes. Wait for my direction before the first change. I’ll save the look from the Snark sidebar.`
       );
       showNotice('Agent prompt copied.');
@@ -1175,15 +1173,8 @@ function appearanceMenuItems(tab, pin) {
   const url = tab?.url ?? pin?.url;
   if (!appearanceHost(url)) return [];
   const available = !!tab && tab.windowId === windowId && !!appearanceHost(tab.url);
-  const site = siteAppearanceFor(state.sites, url);
-  const pageScope = site?.rules ? 'page' : 'pin';
   return [
-    { label: 'Customize Site', disabled: !available, run: () => startAppearance(null, tab, 'site') },
-    ...(site?.rules || pin ? [{
-      label: 'Customize page',
-      disabled: !available || (pageScope === 'pin' && pageKey(tab?.url) !== pageKey(pin.url)),
-      run: () => startAppearance(pageScope === 'pin' ? pin : null, tab, pageScope),
-    }] : []),
+    { label: 'Customize Design', disabled: !available, run: () => startAppearance(tab) },
     '-',
   ];
 }
@@ -1456,8 +1447,7 @@ document.addEventListener('click', async (e) => {
       case 'appearance-compare':
       case 'appearance-save':
       case 'appearance-save-site':
-      case 'appearance-start-page':
-      case 'appearance-start-site':
+      case 'appearance-start-design':
       case 'appearance-toggle-site':
       case 'appearance-confirm-remove':
       case 'appearance-cancel-remove':

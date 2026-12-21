@@ -141,17 +141,17 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 
 ### Customize a site or page
 
-1. Open a page and choose **⋯ → Customize Site** on its Snark tab or pin. Allow Chrome access to that site.
+1. Open a page and choose **⋯ → Customize Design** on its Snark tab or pin. Allow Chrome access to that site.
 2. Choose **Copy agent prompt** and paste it into a chat whose agent has access to the connected folder.
    Ask for a visual change. Snark exposes a compact page inspection in `state.json`, and the agent can
    inspect specific regions and submit stylesheet previews through `inbox/`.
-3. Refine the preview in chat. Snark autosaves drafts and resumes them when you return. Use **Compare**
-   to see the saved appearance, **Save for site** to apply the look across that hostname, or **Discard**
-   to clear the draft and restore the saved look.
+3. Refine the preview in chat. The agent chooses whether the change applies to the current page or the site.
+   Snark autosaves drafts and resumes them when you return. Use **Compare** to see the saved appearance,
+   **Save for this page** or **Save for site** to keep the preview at the indicated scope, or **Discard**
+   to clear the draft.
 
-The site appearance card offers an **On/Off** switch, **Customize page** for a path-specific override,
-and **Edit site look** for the shared rules. The trash icon asks before removing the site look and its
-page customizations. A pin can also keep its own look from **Customize page** before a site look is saved.
+The site appearance card offers a switch, any saved inspector controls, and **Customize Design** to
+continue refining the look. The trash icon asks before removing the site look and its page customizations.
 
 ## Copy URL
 - **⌘⇧C** copies the current tab's URL and shows a toast.
