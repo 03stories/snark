@@ -6,6 +6,7 @@ import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
+  'c35a00d7e00174556c20e12c8863cf99eae0a9653d9341679e9624262b7fb9b6', // AGENTS.md v14
   'd251395c3794aaf3ae18868ac1f5bd11eb6a2af1f85e4eeb79efdf24b3d3e01a', // v0.4.0
   'e29652c03c39372bf080f8ed4ffb366b15ab4e09fa3daaed5e7d52d111c6d713', // v0.4.1
   '3e534a9cf4a87ad529abe873c95a571d504a1fe50688c19f9f70d5d514c3feb0', // v0.4.2
@@ -21,7 +22,7 @@ export const AGENTS_MD_REPLACEABLE = [
   '77eb9e716243b51b300d77cbb91fb527ba6d08d8c171be9f87476bea9a0672b5', // AGENTS.md v13
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v14. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v15. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -130,6 +131,21 @@ For an existing site look, the user can choose **Customize page** or **Edit site
 Review the session scope before previewing. For a page session, send only page-specific overrides in
 the rule list. Snark applies those overrides over the siteRules in the snapshot. For a site session,
 send the complete sitewide rule list as usual.
+
+Site previews can include up to six \`controls\` for the sidebar:
+
+\`\`\`json
+[
+  {"id":"show-extras","label":"Show extras","type":"switch","default":true,"hide":[".extras"]},
+  {"id":"text-size","label":"Text size","type":"slider","default":100,"min":80,"max":140,"step":5,
+   "scale":[{"selector":"main h2","property":"font-size"}]}
+]
+\`\`\`
+
+A switch hides its selectors throughout the site when off. A slider applies its percentage to pixel
+values in the site rules. Bind the exact rule selector and property for each font size, line height,
+or related height. Keep those bindings current when editing the rules. Omit \`controls\` to keep the
+current controls, or send an empty array to remove them. Reuse IDs to retain the user's settings.
 
 ### Ops
 
@@ -267,6 +283,25 @@ export function schemaJson() {
                   declarations: { type: 'object', minProperties: 1, maxProperties: 16, additionalProperties: { type: 'string', maxLength: 180 } },
                 },
               } },
+              controls: { type: 'array', maxItems: 6, items: { oneOf: [
+                { type: 'object', required: ['id', 'label', 'type', 'default', 'hide'], properties: {
+                  id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' }, label: { type: 'string', maxLength: 48 },
+                  type: { const: 'switch' }, default: { type: 'boolean' },
+                  hide: { type: 'array', minItems: 1, maxItems: 12, items: { type: 'string', maxLength: 420 } },
+                } },
+                { type: 'object', required: ['id', 'label', 'type', 'default', 'min', 'max', 'step', 'scale'], properties: {
+                  id: { type: 'string', pattern: '^[a-z][a-z0-9-]{0,31}$' }, label: { type: 'string', maxLength: 48 },
+                  type: { const: 'slider' }, default: { type: 'integer', minimum: 50, maximum: 200 },
+                  min: { type: 'integer', minimum: 50 }, max: { type: 'integer', maximum: 200 },
+                  step: { type: 'integer', minimum: 1 },
+                  scale: { type: 'array', minItems: 1, maxItems: 30, items: {
+                    type: 'object', required: ['selector', 'property'], properties: {
+                      selector: { type: 'string', maxLength: 420 },
+                      property: { enum: ['font-size', 'line-height', 'height', 'min-height', 'max-height'] },
+                    },
+                  } },
+                } },
+              ] } },
             }, ['session', 'baseRevision', 'rules']),
             op('undo', { command: { type: 'string' } }),
           ],

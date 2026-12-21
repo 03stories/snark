@@ -102,3 +102,74 @@ export function compileAppearance(rules) {
     return `${selector} { ${styles.join(' ')} }`;
   }).join('\n');
 }
+
+const scalable = new Set(['font-size', 'line-height', 'height', 'min-height', 'max-height']);
+const pixelValue = /^\d+(?:\.\d+)?px$/;
+
+export function validControlValue(control, value) {
+  return control.type === 'switch' ? typeof value === 'boolean'
+    : Number.isInteger(value) && value >= control.min && value <= control.max
+      && (value - control.min) % control.step === 0;
+}
+
+export function appearanceControls(input, rules, previous = []) {
+  if (!Array.isArray(input) || input.length > 6) throw new Error('Use up to six site appearance controls.');
+  const ids = new Set();
+  let hideCount = 0;
+  return input.map((control) => {
+    const { id, label, type } = control ?? {};
+    if (typeof id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || ids.has(id)
+        || typeof label !== 'string' || !label.trim() || label.length > 48) {
+      throw new Error('Each control needs a unique lowercase ID and a short label.');
+    }
+    ids.add(id);
+    const common = { id, label: label.trim(), type, default: control.default };
+    let definition;
+    if (type === 'switch') {
+      if (!Array.isArray(control.hide) || !control.hide.length || control.hide.length > 12) {
+        throw new Error('A switch needs one to twelve selectors to hide when off.');
+      }
+      hideCount += control.hide.length;
+      if (hideCount > 40) throw new Error('Use up to forty hide selectors across the site controls.');
+      definition = { ...common, hide: control.hide.map(checkAppearanceSelector) };
+    } else if (type === 'slider') {
+      const { min, max, step, scale } = control;
+      if (![min, max, step].every(Number.isInteger) || min < 50 || max > 200 || max <= min
+          || step < 1 || (max - min) % step || !Array.isArray(scale) || !scale.length || scale.length > 30) {
+        throw new Error('Use a percentage slider between 50 and 200 with up to thirty bindings.');
+      }
+      definition = { ...common, min, max, step, scale: scale.map((binding) => {
+        const selector = checkAppearanceSelector(binding?.selector);
+        const { property } = binding;
+        const rule = rules.find((entry) => entry.selector === selector);
+        if (!scalable.has(property) || !pixelValue.test(rule?.declarations[property])) {
+          throw new Error('Slider bindings must refer to pixel font sizes, line heights or heights in the site rules.');
+        }
+        return { selector, property };
+      }) };
+    } else throw new Error('Choose a switch or slider for each appearance control.');
+
+    if (!validControlValue(definition, definition.default)) throw new Error('Use a valid default for each control.');
+    const value = previous.find((entry) => entry.id === id && entry.type === type)?.value;
+    return { ...definition, value: validControlValue(definition, value) ? value : definition.default };
+  });
+}
+
+export function resolveAppearanceControls(rules, controls = []) {
+  if (!controls.length) return { rules, hidden: [] };
+  const validated = appearanceControls(controls, rules, controls);
+  const resolved = rules.map((rule) => ({ ...rule, declarations: { ...rule.declarations } }));
+  const hidden = [];
+  for (const control of validated) {
+    if (control.type === 'switch') {
+      if (!control.value) hidden.push(...control.hide.map((selector) => ({ selector, declarations: { display: 'none' } })));
+      continue;
+    }
+    for (const { selector, property } of control.scale) {
+      const base = rules.find((rule) => rule.selector === selector);
+      const rule = resolved.find((entry) => entry.selector === selector);
+      rule.declarations[property] = `${Math.round(parseFloat(base.declarations[property]) * control.value) / 100}px`;
+    }
+  }
+  return { rules: resolved, hidden };
+}

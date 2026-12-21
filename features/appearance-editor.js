@@ -1,17 +1,18 @@
 import * as T from '../core/tree.js';
 import {
-  APPEARANCE_SESSION, SITE_APPEARANCES, appearanceDraftFor, appearanceHost, checkAppearanceSelector,
+  APPEARANCE_SESSION, SITE_APPEARANCES, appearanceControls, appearanceDraftFor, appearanceHost, checkAppearanceSelector,
   compileAppearance, hasCustomAppearance, pageAppearanceFor, pageKey, siteAppearanceFor,
+  resolveAppearanceControls, validControlValue,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
 
 const APPLIED = 'pinAppearanceApplied';
 const origin = 'USER';
 // Important declarations in earlier layers take precedence.
-function stylesheet({ page, pin, site }) {
-  const rules = [page, pin, site];
+function stylesheet({ page, pin, site, hidden }) {
+  const rules = [hidden, page, pin, site];
   if (!rules.some((entry) => entry?.length)) return null;
-  const layers = ['snark-page-appearance', 'snark-pin-appearance', 'snark-site-appearance'];
+  const layers = ['snark-site-controls', 'snark-page-appearance', 'snark-pin-appearance', 'snark-site-appearance'];
   return `@layer ${layers.join(', ')};\n${layers.map((layer, i) => rules[i]?.length
     ? `@layer ${layer} {\n${compileAppearance(rules[i])}\n}` : '').join('\n')}`;
 }
@@ -101,12 +102,16 @@ async function syncTab(tabId, session) {
   const previewing = !!(url && session?.tabId === tabId && session.page === url && session.rules && session.previewing);
   const site = siteAppearanceFor(sites, url);
   const siteEnabled = site?.enabled !== false;
+  const sitePreview = previewing && session.scope === 'site';
+  const siteLook = sitePreview ? session : siteEnabled ? site : null;
+  const resolved = resolveAppearanceControls(siteLook?.rules, siteLook?.controls);
   const rules = {
     pin: pin?.appearance.page === url ? pin.appearance.rules : null,
     page: siteEnabled ? pageAppearanceFor(site, url)?.rules : null,
-    site: siteEnabled ? site?.rules : null,
+    site: resolved.rules,
+    hidden: resolved.hidden,
   };
-  if (previewing) rules[session.scope ?? 'pin'] = session.rules;
+  if (previewing && !sitePreview) rules[session.scope ?? 'pin'] = session.rules;
   const css = stylesheet(rules);
   let next = null;
   if (previewing && css) next = { documentId: session.documentId, css };
@@ -182,6 +187,7 @@ async function openSession(tab, scope, pin, site, existing) {
   const session = {
     id: crypto.randomUUID(), windowId: tab.windowId, pinId: pin?.id ?? null, tabId: tab.id, documentId, page, scope,
     title: pin?.title ?? tab.title ?? page, revision: draft?.revision ?? 0, ...(draft ? { rules: draft.rules } : {}),
+    ...(scope === 'site' ? { controls: (draft ?? target)?.controls ?? [] } : {}),
     inspection: snapshot, previewing: !!draft,
     savedRules: pin ? (hasCustomAppearance(pin) ? pin.appearance.rules : null) : target?.rules ?? null,
   };
@@ -205,7 +211,7 @@ async function start({ pinId, tabId, windowId, scope = 'pin' }) {
 
 async function sidebarAction(message) {
   if (message.action === 'start') return start(message);
-  if (['toggle-site', 'clear-site', 'clear-page'].includes(message.action)) {
+  if (['toggle-site', 'clear-site', 'clear-page', 'set-saved-control'].includes(message.action)) {
     const tab = await chrome.tabs.get(message.tabId);
     const host = appearanceHost(tab.url);
     if (tab.windowId !== message.windowId || !host || host !== message.host
@@ -214,6 +220,12 @@ async function sidebarAction(message) {
     }
     if (!siteAppearanceFor(await getSites(), tab.url)?.rules) return;
     if (message.action === 'toggle-site') await changeSite(host, (site) => { site.enabled = site.enabled === false; });
+    else if (message.action === 'set-saved-control') {
+      await changeSite(host, (site) => {
+        if (site.enabled === false) throw new Error('Turn the site appearance on to use its controls.');
+        site.controls = updateControlValue(site.controls, message);
+      });
+    }
     else if (message.action === 'clear-site') {
       const session = await getSession();
       if (session?.scope !== 'pin' && appearanceHost(session?.page) === host) {
@@ -238,7 +250,10 @@ async function sidebarAction(message) {
   }
   if (!session.rules) throw new Error('Ask the agent for a preview first.');
   await inspectSession(session, { probe: true });
-  if (message.action === 'compare') {
+  if (message.action === 'set-draft-control' && scope === 'site') {
+    const controls = updateControlValue(session.controls, message);
+    await previewDraft(session, session.rules, controls);
+  } else if (message.action === 'compare') {
     const next = { ...session, previewing: !session.previewing };
     await syncTab(session.tabId, next);
     await chrome.storage.session.set({ [APPEARANCE_SESSION]: next });
@@ -246,6 +261,8 @@ async function sidebarAction(message) {
     if (scope === 'site' || (scope === 'pin' && message.action === 'save-site')) {
       await changeSite(appearanceHost(session.page), (site) => {
         site.rules = session.rules;
+        if (scope === 'site') site.controls = session.controls ?? [];
+        else delete site.controls;
         delete site.draft;
       });
       if (scope === 'pin') await clearDraft(session, scope);
@@ -261,6 +278,28 @@ async function sidebarAction(message) {
     await chrome.storage.session.remove(APPEARANCE_SESSION);
     await syncTab(session.tabId, null).catch(() => {});
   }
+}
+
+function updateControlValue(controls = [], { controlId, value }) {
+  const control = controls.find((entry) => entry.id === controlId);
+  if (!control || !validControlValue(control, value)) throw new Error('This site control has changed.');
+  return controls.map((entry) => entry === control ? { ...entry, value } : entry);
+}
+
+async function previewDraft(session, rules, controls) {
+  const revision = session.revision + 1;
+  const scope = session.scope ?? 'pin';
+  const draft = { page: session.page, revision, rules, ...(scope === 'site' ? { controls } : {}) };
+  if (scope === 'pin') await T.mutate(async (tree) => {
+    const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
+    pin.appearanceDraft = draft;
+  });
+  else if (scope === 'site') await changeSite(appearanceHost(session.page), (site) => { site.draft = draft; });
+  else await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => { page.draft = draft; }));
+  const next = { ...session, ...draft, previewing: true };
+  next.previewing = await syncTab(session.tabId, next).catch(() => false);
+  await chrome.storage.session.set({ [APPEARANCE_SESSION]: next });
+  return next;
 }
 
 async function clearDraft(session, scope) {
@@ -295,20 +334,13 @@ export function applyAppearanceCommand(command) {
     if (op.baseRevision !== session.revision) throw new Error('The draft changed. Read state.json for the current revision and rules.');
     compileAppearance(op.rules);
     const rules = op.rules.map(({ selector, declarations }) => ({ selector: selector.trim(), declarations }));
+    if (Object.hasOwn(op, 'controls') && session.scope !== 'site') throw new Error('Use Customize Site to add controls.');
+    const controls = appearanceControls(
+      Object.hasOwn(op, 'controls') ? op.controls : session.controls ?? [], rules, session.controls,
+    );
     const { matches } = await inspectSession(session, { rules });
-    const revision = session.revision + 1;
-    const draft = { page: session.page, revision, rules };
-    const scope = session.scope ?? 'pin';
-    if (scope === 'pin') await T.mutate(async (tree) => {
-      const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
-      pin.appearanceDraft = draft;
-    });
-    else if (scope === 'site') await changeSite(appearanceHost(session.page), (site) => { site.draft = draft; });
-    else await changeSite(appearanceHost(session.page), (site) => changePage(site, session.page, (page) => { page.draft = draft; }));
-    const next = { ...session, rules, revision, previewing: true };
-    next.previewing = await syncTab(session.tabId, next).catch(() => false);
-    await chrome.storage.session.set({ [APPEARANCE_SESSION]: next });
-    const summary = next.previewing ? `Previewing autosaved draft ${revision}` : `Draft ${revision} autosaved. Return to the pin to preview it.`;
+    const { revision, previewing } = await previewDraft(session, rules, controls);
+    const summary = previewing ? `Previewing autosaved draft ${revision}` : `Draft ${revision} autosaved. Return to the pin to preview it.`;
     return { status: 'ok', summary, revision, matches, quiet: true };
   });
 }

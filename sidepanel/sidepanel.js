@@ -966,6 +966,42 @@ function renameRow(row) {
 
 // ---------------------------------------------------------------- page appearance
 let removeSiteHost = null;
+let appearanceMarkup = '';
+
+function appearanceSwitch(label, checked, action, id = '', disabled = false) {
+  return `<button type="button" class="appearance-switch" role="switch" aria-checked="${checked}"
+    aria-label="${esc(label)}" title="${esc(label)}" data-act="${action}"
+    ${id ? `data-control="${esc(id)}"` : ''} ${disabled ? 'disabled' : ''}>
+    <span class="appearance-switch-track" aria-hidden="true"><span></span></span>
+  </button>`;
+}
+
+function renderSiteControls(controls, disabled = false) {
+  if (!controls?.length) return '';
+  return `<div class="appearance-settings" role="group" aria-label="Site settings">${controls.map((control) => {
+    const { id, label, value } = control;
+    if (control.type === 'switch') return `<div class="appearance-setting">
+      <span>${esc(label)}</span>
+      ${appearanceSwitch(label, value === true, 'appearance-control-switch', id, disabled)}
+    </div>`;
+    return `<label class="appearance-setting appearance-range">
+      <span>${esc(label)}</span><output>${Number(value)}%</output>
+      <input type="range" data-control="${esc(id)}" min="${Number(control.min)}" max="${Number(control.max)}"
+        step="${Number(control.step)}" value="${Number(value)}" aria-label="${esc(label)}"
+        aria-valuetext="${Number(value)}%" ${disabled ? 'disabled' : ''}>
+    </label>`;
+  }).join('')}</div>`;
+}
+
+function updateAppearanceCard(editor, markup) {
+  if (appearanceMarkup === markup) return;
+  appearanceMarkup = markup;
+  const focus = editor.contains(document.activeElement) ? document.activeElement.dataset : {};
+  editor.innerHTML = markup;
+  const selector = focus.control ? `[data-control="${CSS.escape(focus.control)}"]`
+    : focus.act ? `[data-act="${CSS.escape(focus.act)}"]` : null;
+  if (selector) editor.querySelector(selector)?.focus({ preventScroll: true });
+}
 
 function renderAppearance() {
   const editor = $('#appearance-editor');
@@ -974,15 +1010,15 @@ function renderAppearance() {
   const site = siteAppearanceFor(state.sites, active?.url);
   const inSession = session?.windowId === windowId && session.tabId === active?.id;
   editor.hidden = !inSession && !site?.rules;
-  if (editor.hidden) { editor.replaceChildren(); return; }
+  if (editor.hidden) { updateAppearanceCard(editor, ''); return; }
   if (!inSession) {
     const page = pageAppearanceFor(site, active.url);
     const host = appearanceHost(active.url);
     const enabled = site.enabled !== false;
-    editor.innerHTML = `<div class="appearance-head">
+    updateAppearanceCard(editor, `<div class="appearance-head">
       <strong>Site appearance</strong><span class="muted">${esc(host)}</span>
       <div class="appearance-controls">
-        <button class="appearance-toggle" role="switch" aria-checked="${enabled}" aria-label="Site appearance for ${esc(host)}" data-act="appearance-toggle-site">${enabled ? 'On' : 'Off'}</button>
+        ${appearanceSwitch(`Site appearance for ${host}`, enabled, 'appearance-toggle-site')}
         <button class="appearance-icon" data-act="appearance-confirm-remove" aria-label="Remove site look" title="Remove site look">${DELETE_LOOK}</button>
       </div>
     </div>
@@ -990,11 +1026,11 @@ function renderAppearance() {
     <div class="appearance-actions">
       <button class="danger" data-act="appearance-clear-site">Remove</button>
       <button data-act="appearance-cancel-remove">Cancel</button>
-    </div>` : `<div class="appearance-actions">
+    </div>` : `${renderSiteControls(site.controls, !enabled)}<div class="appearance-actions">
       <button data-act="appearance-start-page">${page?.draft ? 'Resume page draft' : 'Customize page'}</button>
       <button data-act="appearance-start-site">${site.draft ? 'Resume site draft' : 'Edit site look'}</button>
       ${page?.rules ? '<button data-act="appearance-clear-page">Reset page look</button>' : ''}
-    </div>`}`;
+    </div>`}`);
     return;
   }
 
@@ -1005,17 +1041,18 @@ function renderAppearance() {
   if (session.rules) {
     status = `${session.previewing ? 'Previewing' : 'Showing saved look'} · Autosaved draft ${session.revision}`;
   }
-  editor.innerHTML = `<div class="appearance-head">
+  updateAppearanceCard(editor, `<div class="appearance-head">
     <strong>${heading}</strong><span class="muted" title="${esc(session.page)}">${esc(scope === 'site' ? appearanceHost(session.page) : shortUrl(session.page))}</span>
   </div>
   <p role="status">${esc(status)}</p>
+  ${scope === 'site' && session.rules ? renderSiteControls(session.controls) : ''}
   <div class="appearance-actions">
     <button data-act="appearance-copy">Copy agent prompt</button>
     ${session.rules ? `<button data-act="appearance-compare">${session.previewing ? 'Compare' : 'Show preview'}</button>
     <button class="appearance-save" data-act="appearance-save">${saveLabel}</button>
     ${scope === 'pin' ? '<button data-act="appearance-save-site">Save for site</button>' : ''}` : ''}
     <button data-act="appearance-discard">${session.rules ? 'Discard' : 'End session'}</button>
-  </div>`;
+  </div>`);
 }
 
 async function appearanceAction(action, extra = {}) {
@@ -1024,6 +1061,31 @@ async function appearanceAction(action, extra = {}) {
   });
   if (!result?.ok) throw new Error(result?.error ?? 'Snark could not update the page preview.');
 }
+
+async function setAppearanceControl(element, value) {
+  const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
+  if (!active) return;
+  const editing = state.appearance?.tabId === active.id && state.appearance.scope === 'site';
+  try {
+    await appearanceAction(editing ? 'set-draft-control' : 'set-saved-control', {
+      controlId: element.dataset.control, value, tabId: active.id, host: appearanceHost(active.url),
+    });
+  } catch (error) {
+    appearanceMarkup = '';
+    renderAppearance();
+    showNotice(esc(error.message), { error: true });
+  }
+}
+
+$('#appearance-editor').addEventListener('input', ({ target }) => {
+  if (!target.matches('input[type="range"][data-control]')) return;
+  const text = `${target.value}%`;
+  target.setAttribute('aria-valuetext', text);
+  target.previousElementSibling.value = text;
+});
+$('#appearance-editor').addEventListener('change', ({ target }) => {
+  if (target.matches('input[type="range"][data-control]')) setAppearanceControl(target, target.valueAsNumber);
+});
 
 async function startAppearance(pin, tab, scope = 'pin') {
   try {
@@ -1365,6 +1427,9 @@ document.addEventListener('click', async (e) => {
       case 'agent-undo': await agentUndoClick(actEl.dataset.cmd); return;
       case 'agent-undo-force': await agentUndoClick(actEl.dataset.cmd, true); return;
       case 'notice-close': hideNotice(); return;
+      case 'appearance-control-switch':
+        await setAppearanceControl(actEl, actEl.getAttribute('aria-checked') !== 'true');
+        return;
       case 'appearance-copy':
       case 'appearance-compare':
       case 'appearance-save':

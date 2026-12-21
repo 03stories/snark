@@ -92,6 +92,7 @@ export async function gatherSnapshot(getAll) {
     scope: active.scope ?? 'pin',
     ...(site?.rules ? { siteRules: site.rules } : {}),
     revision: active.revision, previewing: active.previewing,
+    ...(active.scope === 'site' ? { controls: active.controls ?? [] } : {}),
     rules: active.rules ?? active.savedRules, inspection: active.inspection,
   };
   return buildSnapshot({
