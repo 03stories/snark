@@ -3,6 +3,7 @@
 // and runs in the background service worker, so state.json stays current with the sidebar closed.
 
 import * as T from './tree.js';
+import { APPEARANCE_SESSION, SITE_APPEARANCES, hasCustomAppearance, hasDeepBlue, pageAppearanceFor, siteAppearanceFor } from './pin-appearance.js';
 import { themeKeyFor } from '../sidepanel/themes.js';
 
 /** Spaces = top-level folders (matched to a window's tab group by title) + any other groups in it. */
@@ -17,7 +18,7 @@ export function spacesFor(tree, groups) {
   return spaces;
 }
 
-export function buildSnapshot({ tree, links, tabs, groups, windowId, favorites, cfg, closedTabs, activeSpaceKey, version }) {
+export function buildSnapshot({ tree, links, tabs, groups, windowId, favorites, cfg, closedTabs, activeSpaceKey, version, appearanceSession }) {
   const tabsById = new Map(tabs.map((t) => [t.id, t]));
   const live = Object.fromEntries(Object.entries(links).filter(([pid, tid]) => tabsById.has(tid) && T.byId(tree, pid)));
   const linked = new Set(Object.values(live));
@@ -28,6 +29,8 @@ export function buildSnapshot({ tree, links, tabs, groups, windowId, favorites, 
     return {
       type: 'pin', id: n.id, title: n.title, url: n.url,
       ...(n.note ? { note: n.note } : {}),
+      ...(hasDeepBlue(n) ? { background: n.background } : {}),
+      ...(hasCustomAppearance(n) ? { customAppearance: true } : {}),
       open: !!t,
       ...(t && t.url && t.url !== n.url ? { currentUrl: t.url } : {}),
     };
@@ -41,6 +44,7 @@ export function buildSnapshot({ tree, links, tabs, groups, windowId, favorites, 
     app: 'Snark',
     version,
     note: 'Written by Snark. Read-only: send changes as command files in inbox/ (see AGENTS.md).',
+    ...(appearanceSession ? { appearanceSession } : {}),
     currentSpace: spaces.find((s) => s.key === activeSpaceKey)?.title ?? null,
     spaces: spaces.map((s) => ({
       id: s.root?.id ?? null,
@@ -77,12 +81,30 @@ export async function gatherSnapshot(getAll) {
   const [tree, links, tabs, groups, local, cfg, session] = await Promise.all([
     T.getTree(), T.getLinks(), chrome.tabs.query({}),
     windowId != null ? chrome.tabGroups.query({ windowId }) : [],
-    chrome.storage.local.get(['favorites', 'archive']),
+    chrome.storage.local.get(['favorites', 'archive', SITE_APPEARANCES]),
     getAll(),
-    chrome.storage.session.get('activeSpace'),
+    chrome.storage.session.get(['activeSpace', APPEARANCE_SESSION]),
   ]);
+  const active = session[APPEARANCE_SESSION];
+  const site = siteAppearanceFor(local[SITE_APPEARANCES], active?.page);
+  const page = pageAppearanceFor(site, active?.page);
+  const appearanceSession = active && {
+    id: active.id, pinId: active.pinId, title: active.title, page: active.page,
+    scope: active.scope ?? 'pin',
+    ...(site?.rules ? { siteRules: site.rules } : {}),
+    ...(site?.controls?.length ? { siteControls: site.controls } : {}),
+    ...(page?.rules ? { pageRules: page.rules } : {}),
+    ...(page?.sliderBindings?.length ? { pageSliderBindings: page.sliderBindings } : {}),
+    ...(page?.viewer ? { pageViewer: page.viewer } : {}),
+    ...(site?.draft && active.scope !== 'site' ? { siteDraft: site.draft } : {}),
+    ...(page?.draft && active.scope !== 'page' ? { pageDraft: page.draft } : {}),
+    revision: active.revision, previewing: active.previewing,
+    ...(active.scope === 'site' ? { controls: active.controls ?? [] } : {}),
+    ...(active.scope === 'page' ? { sliderBindings: active.sliderBindings ?? [], viewer: active.viewer ?? null } : {}),
+    rules: active.rules ?? active.savedRules, inspection: active.inspection,
+  };
   return buildSnapshot({
-    tree, links, tabs, groups, windowId,
+    tree, links, tabs, groups, windowId, appearanceSession,
     favorites: local.favorites, closedTabs: local.archive, cfg,
     activeSpaceKey: session.activeSpace?.[windowId],
     version: chrome.runtime.getManifest().version,

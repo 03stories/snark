@@ -77,6 +77,7 @@ test('connected worker snapshots the focused normal window and coalesces tab and
   for (const [area, key] of [
     ['local', 'tree'], ['local', 'favorites'], ['local', 'archive'], ['local', 'agentFolder'],
     ['sync', 'features'], ['session', 'pinLinks'], ['session', 'activeSpace'],
+    ['local', 'siteAppearances'], ['session', 'pinAppearanceSession'],
   ]) {
     changed({ [key]: {} }, area);
     await push();
@@ -85,7 +86,7 @@ test('connected worker snapshots the focused normal window and coalesces tab and
   chrome.tabs.onUpdated.emit();
   chrome.tabGroups.onRemoved.emit();
   await push();
-  assert.equal(sent.length, 9);
+  assert.equal(sent.length, 11);
 });
 
 test('refresh starts and stops background work, including when a pending snapshot is cancelled', async (t) => {
@@ -95,6 +96,9 @@ test('refresh starts and stops background work, including when a pending snapsho
   chrome.runtime.onMessage.emit({ target: 'sw', type: 'other' }, {}, response);
   assert.equal(response.mock.callCount(), 0);
   assert.equal(timers.size, 0);
+  assert.deepEqual(await send('agent-apply', { op: 'inspectPage' }), {
+    status: 'error', error: 'Connect the Agent folder first.',
+  });
   local.agentFolder = true;
   assert.deepEqual(await send('agent-refresh'), { ok: true });
   assert.deepEqual(sent, [{ target: 'offscreen', type: 'agent-refresh' }]);

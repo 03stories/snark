@@ -139,6 +139,20 @@ Import replaces the current profile's saved Snark data. Use a separate Chrome pr
 
 `AGENTS.md` describes the format and rules; edit it or add recipes to `skills/` to shape how agents work. Chrome asks for folder permission again after a restart; your first click in the sidebar reconnects it (choose **Allow on every visit** if offered). Until then, commands wait in `inbox/`. While Chrome is open, a small hidden page keeps the folder connected, so closing and reopening the sidebar doesn't ask again.
 
+### Customize a site or page
+
+1. Open a page and choose **⋯ → Customize Design** on its Snark tab or pin. Allow Chrome access to that site.
+2. Choose **Copy agent prompt** and paste it into a chat whose agent has access to the connected folder.
+   Ask for a visual change. Snark exposes a compact page inspection in `state.json`, and the agent can
+   inspect specific regions and submit stylesheet previews through `inbox/`.
+3. Refine the preview in chat. The agent chooses whether the change applies to the current page or the site.
+   Snark autosaves drafts and resumes them when you return. Use **Compare** to see the saved appearance,
+   **Save design** to keep the preview, or **Discard**
+   to clear the draft.
+
+Click the **Design** card to expand it. It offers a switch, any saved inspector controls, and
+**Customize Design** to continue refining the look. The trash icon asks before removing the design.
+
 ## Copy URL
 - **⌘⇧C** copies the current tab's URL and shows a toast.
 - Optional setting: strip tracking parameters (`utm_*`, `fbclid`, …) from copied URLs.

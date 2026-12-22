@@ -20,6 +20,7 @@ async function start(t, installType = 'normal') {
   const record = name => async args => { calls.push([name, args]); };
   Object.assign(chrome, {
     commands: { onCommand: event() },
+    permissions: { onAdded: event(), contains: async () => false },
     management: { async getSelf() {
       if (!installType) throw new Error('unavailable');
       return { installType };

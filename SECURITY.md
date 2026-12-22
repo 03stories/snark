@@ -8,9 +8,14 @@ Security tab of this repository), not a public issue. Include steps to reproduce
 - **No remote code.** Everything Snark runs ships in the extension package. The only network
   requests it makes directly are for site icons, and Google's favicon service is only contacted when
   you turn that option on. Selecting a typed web address or Google result opens an HTTP(S) tab.
-- **No host permissions.** Snark doesn't ask for access to the websites you visit. The Copy URL toast
-  and the Search Snark box use `activeTab`, which only applies to the tab you're on and only after you
-  press the shortcut.
+- **Site access.** The Copy URL toast and the Search Snark box use `activeTab`, which applies to
+  the current tab after you press the shortcut. **Customize page** requests optional access to the selected
+  site. The packaged inspector runs in the main document's isolated world. The Agent folder receives a
+  bounded structural inspection, and the browser applies validated visual CSS declarations for that session.
+  Saved styles apply to the selected pin, exact hostname, or page path within that hostname.
+  The optional Viewer mapping uses packaged code to follow a same-origin link after a trusted click
+  or arrow-key press. Snark validates the sender document and either updates a same-origin right pane
+  or creates one next to the inbox.
 - **Search page.** `search/search.html` is web-accessible so it can be shown over the page you're on.
   It renders nothing unless the background script opened it, using a one-time token, so other sites
   can't embed it to show your data.

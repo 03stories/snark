@@ -1,6 +1,10 @@
 import { FEATURES } from '../features/registry.js';
 import { getAll, setFeature } from '../core/settings.js';
 import * as T from '../core/tree.js';
+import {
+  APPEARANCE_SESSION, SITE_APPEARANCES, appearanceHost,
+  hasCustomAppearance, hasDeepBlue, pageAppearanceFor, pageKey, siteAppearanceFor,
+} from '../core/pin-appearance.js';
 import { getArchive, archiveAndClose, restore, forget, clearArchive } from '../core/archive.js';
 import { THEMES, themeKeyFor, themeColors, mix } from './themes.js';
 import { loadExpandedFolders, saveExpandedFolders } from './folder-state.js';
@@ -23,6 +27,8 @@ const ARCH = T.ARCHIVE_ID; // the global Archive (its page key and tree id)
 const ARCHIVE_OPTS = [['0', 'Never'], ['24', '1 day'], ['168', '1 week'], ['720', '1 month']];
 const ARCHIVE = `<svg viewBox="0 0 16 16"><path d="M2 3.5h12v3H2zM3 6.5v6.5h10V6.5M6.5 9h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
 const SEARCH = `<svg viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.5 10.5L14 14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`;
+const APPEARANCE = `<svg class="pin-appearance" viewBox="0 0 16 16" role="img" aria-label="Custom appearance"><title>Custom page appearance</title><path fill="currentColor" d="M8 0.75 9.8 6.2l5.45 1.8L9.8 9.8 8 15.25 6.2 9.8 0.75 8 6.2 6.2Z"/></svg>`;
+const DELETE_LOOK = `<svg viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 4.5h11M6 4.5V2.7h4v1.8M4 4.5l.6 9h6.8l.6-9M6.7 7v4M9.3 7v4"/></svg>`;
 const MOD = /Mac/.test(navigator.platform ?? '') ? '⌘' : 'Ctrl+';
 // Search and Settings sit at the right of whatever header is on screen (space, Archive, Settings).
 const headTools = () => `<span class="head-tools">
@@ -64,9 +70,10 @@ function toggleFolder(key) {
 
 // ---------------------------------------------------------------- data
 async function load() {
-  const [tree, links, tabs, groups, cfg, archive, favs, favLinks, icons] = await Promise.all([
+  const [tree, links, tabs, groups, cfg, archive, favs, favLinks, icons, appearance, siteData] = await Promise.all([
     T.getTree(), T.getLinks(), chrome.tabs.query({}), chrome.tabGroups.query({ windowId }), getAll(), getArchive(),
-    F.getFavs(), F.getFavLinks(), FI.getIconCache(),
+    F.getFavs(), F.getFavLinks(), FI.getIconCache(), chrome.storage.session.get(APPEARANCE_SESSION),
+    chrome.storage.local.get(SITE_APPEARANCES),
   ]);
   const tabsById = new Map(tabs.map((t) => [t.id, t]));
 
@@ -114,7 +121,8 @@ async function load() {
     ...(spaces.length ? spaces : [{ key: '', empty: true, title: '', color: 'grey', root: { theme: 'slate' } }]),
   ];
 
-  return { tree, links: live, linked, tabs, tabsById, groups, cfg, archive, spaces, spaceMap, pages, favs, favTabs, extraPinned, icons };
+  return { tree, links: live, linked, tabs, tabsById, groups, cfg, archive, spaces, spaceMap, pages, favs, favTabs,
+    extraPinned, icons, appearance: appearance[APPEARANCE_SESSION], sites: siteData[SITE_APPEARANCES] };
 }
 
 const opts = () => ({ windowId, pinsAtTop: state?.cfg.groupPins.pinsAtTop ?? true });
@@ -179,6 +187,7 @@ async function render() {
   }
 
   renderSettings();
+  renderAppearance();
 
   const on = state.cfg.groupPins.enabled;
   if (!on && ui.view === 'archive') ui.view = 'spaces';
@@ -322,6 +331,9 @@ function pinHtml(p, depth) {
   const active = open && tab.active && tab.windowId === windowId;
   const currentTitle = drifted ? esc(tab.title || shortUrl(tab.url)) : '';
   const savedLabel = `${icoImg(p.url, tab)}<span>${esc(p.title)}</span>`;
+  const site = siteAppearanceFor(state.sites, p.url);
+  const styled = hasCustomAppearance(p)
+    || (site?.rules || pageAppearanceFor(site, tab?.url ?? p.url)?.rules ? site.enabled !== false : hasDeepBlue(p));
   const noteHtml = p.note ? `<span class="note">${esc(p.note)}</span>` : '';
   return `<div class="row pin ${open ? 'open' : 'closed'}${drifted ? ' drifted' : ''}${active ? ' active' : ''}"
        data-kind="pin" data-id="${p.id}" draggable="true" style="--d:${depth}">
@@ -331,6 +343,7 @@ function pinHtml(p, depth) {
           ? `<button type="button" class="pin-saved" data-act="open-pinned-url" title="Go to pinned URL · ${esc(p.title)}&#10;${esc(shortUrl(p.url))}" aria-label="Go to pinned URL for ${esc(p.title)}">${savedLabel}</button>`
           : `<span class="pin-saved">${savedLabel}</span>`}
       </span>
+      ${styled ? APPEARANCE : ''}
       ${drifted ? `<span class="pin-divider" aria-hidden="true">${CHEV}</span>
         <button type="button" class="pin-current" title="${currentTitle}">${currentTitle}</button>` : ''}
     </div>
@@ -952,7 +965,232 @@ function renameRow(row) {
   }
 }
 
+// ---------------------------------------------------------------- page appearance
+let removeSiteHost = null;
+let expandedDesignHost = null;
+let appearanceMarkup = '';
+
+function appearanceSwitch(label, checked, action, id = '', disabled = false) {
+  return `<button type="button" class="appearance-switch" role="switch" aria-checked="${checked}"
+    aria-label="${esc(label)}" title="${esc(label)}" data-act="${action}"
+    ${id ? `data-control="${esc(id)}"` : ''} ${disabled ? 'disabled' : ''}>
+    <span class="appearance-switch-track" aria-hidden="true"><span></span></span>
+  </button>`;
+}
+
+function renderSiteControls(controls, disabled = false) {
+  if (!controls?.length) return '';
+  const ordered = [...controls.filter((control) => control.lifetime === 'draft'),
+    ...controls.filter((control) => control.lifetime !== 'draft')];
+  return `<div class="appearance-settings" role="group" aria-label="Site settings">${ordered.map((control) => {
+    const { id, label, value } = control;
+    if (control.type === 'switch') return `<div class="appearance-setting">
+      <span>${esc(label)}</span>
+      ${appearanceSwitch(label, value === true, 'appearance-control-switch', id, disabled)}
+    </div>`;
+    if (control.type === 'select') return `<label class="appearance-setting appearance-select">
+      <span>${esc(label)}</span>
+      <select data-control="${esc(id)}" ${disabled ? 'disabled' : ''}>
+        ${control.options.map((option) => `<option value="${esc(option.id)}"
+          ${option.id === value ? 'selected' : ''}>${esc(option.label)}</option>`).join('')}
+      </select>
+    </label>`;
+    if (control.type === 'segments') return `<fieldset class="appearance-segment-setting" ${disabled ? 'disabled' : ''}>
+      <legend>${esc(label)}</legend>
+      <div class="appearance-segments">${control.options.map((option) => `<label>
+        <input type="radio" name="appearance-${esc(id)}" data-control="${esc(id)}"
+          value="${esc(option.id)}" ${option.id === value ? 'checked' : ''}>
+        <span>${esc(option.label)}</span>
+      </label>`).join('')}</div>
+    </fieldset>`;
+    return `<label class="appearance-setting appearance-range">
+      <span>${esc(label)}</span><output>${Number(value)}%</output>
+      <input type="range" data-control="${esc(id)}" min="${Number(control.min)}" max="${Number(control.max)}"
+        step="${Number(control.step)}" value="${Number(value)}" aria-label="${esc(label)}"
+        aria-valuetext="${Number(value)}%" ${disabled ? 'disabled' : ''}>
+    </label>`;
+  }).join('')}</div>`;
+}
+
+function updateAppearanceCard(editor, markup) {
+  if (appearanceMarkup === markup) return;
+  appearanceMarkup = markup;
+  const focused = editor.contains(document.activeElement) ? document.activeElement : null;
+  const focus = focused?.dataset ?? {};
+  editor.innerHTML = markup;
+  const radioValue = focused?.type === 'radio' ? `[value="${CSS.escape(focused.value)}"]` : '';
+  const selector = focus.control ? `[data-control="${CSS.escape(focus.control)}"]${radioValue}`
+    : focus.act ? `[data-act="${CSS.escape(focus.act)}"]` : null;
+  if (selector) editor.querySelector(selector)?.focus({ preventScroll: true });
+}
+
+function renderAppearance() {
+  const editor = $('#appearance-editor');
+  const session = state.appearance;
+  const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
+  const site = siteAppearanceFor(state.sites, active?.url);
+  const page = pageAppearanceFor(site, active?.url);
+  const inSession = session?.windowId === windowId && session.tabId === active?.id;
+  const host = appearanceHost(active?.url);
+  if (expandedDesignHost !== host) expandedDesignHost = null;
+  if (removeSiteHost !== host) removeSiteHost = null;
+  editor.hidden = !inSession && !site?.rules && !page?.rules && !page?.draft && !site?.draft;
+  if (editor.hidden) { updateAppearanceCard(editor, ''); return; }
+  const expanded = expandedDesignHost === host;
+  const header = `<button class="design-disclosure" type="button" data-act="appearance-disclose"
+      aria-expanded="${expanded}" aria-controls="design-details">
+    <strong>Design</strong><span class="design-host muted">${esc(host)}</span>
+    <span class="design-chevron" aria-hidden="true"></span>
+  </button>`;
+  if (!expanded) {
+    updateAppearanceCard(editor, `${header}<div id="design-details" hidden></div>`);
+    return;
+  }
+  if (!inSession) {
+    const enabled = site.enabled !== false;
+    updateAppearanceCard(editor, `${header}<div id="design-details">
+    <div class="appearance-setting">
+      <span>Apply design</span>
+      <div class="appearance-controls">
+        ${appearanceSwitch(`Apply design for ${host}`, enabled, 'appearance-toggle-site')}
+        <button class="appearance-icon" data-act="appearance-confirm-remove" aria-label="Remove design" title="Remove design">${DELETE_LOOK}</button>
+      </div>
+    </div>
+    ${removeSiteHost === host ? `<p>Remove the design for ${esc(host)}?</p>
+    <div class="appearance-actions">
+      <button class="danger" data-act="appearance-clear-site">Remove</button>
+      <button data-act="appearance-cancel-remove">Cancel</button>
+    </div>` : `${renderSiteControls(site.controls, !enabled)}<div class="appearance-actions">
+      <button data-act="appearance-start-design">Customize Design</button>
+    </div>`}</div>`);
+    return;
+  }
+
+  const scope = session.scope ?? 'pin';
+  let status = 'Page inspection is ready in the Agent folder.';
+  if (session.rules) {
+    status = `${session.previewing ? 'Previewing' : 'Showing saved look'} · Autosaved draft ${session.revision}`;
+  }
+  updateAppearanceCard(editor, `${header}<div id="design-details">
+  <p role="status">${esc(status)}</p>
+  ${scope === 'site' && session.rules ? renderSiteControls(session.controls)
+    : scope === 'page' ? renderSiteControls(site?.controls, site?.enabled === false) : ''}
+  <div class="appearance-actions">
+    <button data-act="appearance-copy">Copy agent prompt</button>
+    ${session.rules ? `<button data-act="appearance-compare">${session.previewing ? 'Compare' : 'Show preview'}</button>
+    <button class="appearance-save" data-act="appearance-save">Save design</button>` : ''}
+    <button data-act="appearance-discard">${session.rules ? 'Discard' : 'End session'}</button>
+  </div></div>`);
+}
+
+async function appearanceAction(action, extra = {}) {
+  const result = await chrome.runtime.sendMessage({
+    target: 'appearance-editor', action, windowId, sessionId: state.appearance?.id, ...extra,
+  });
+  if (!result?.ok) throw new Error(result?.error ?? 'Snark could not update the page preview.');
+}
+
+async function setAppearanceControl(element, value) {
+  const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
+  if (!active) return;
+  const editing = state.appearance?.tabId === active.id && state.appearance.scope === 'site';
+  try {
+    await appearanceAction(editing ? 'set-draft-control' : 'set-saved-control', {
+      controlId: element.dataset.control, value, tabId: active.id, host: appearanceHost(active.url),
+    });
+  } catch (error) {
+    appearanceMarkup = '';
+    renderAppearance();
+    showNotice(esc(error.message), { error: true });
+  }
+}
+
+$('#appearance-editor').addEventListener('input', ({ target }) => {
+  if (!target.matches('input[type="range"][data-control]')) return;
+  const text = `${target.value}%`;
+  target.setAttribute('aria-valuetext', text);
+  target.previousElementSibling.value = text;
+});
+$('#appearance-editor').addEventListener('change', ({ target }) => {
+  if (target.matches('input[type="range"][data-control]')) setAppearanceControl(target, target.valueAsNumber);
+  if (target.matches('select[data-control], input[type="radio"][data-control]')) setAppearanceControl(target, target.value);
+});
+
+async function startAppearance(tab) {
+  try {
+    if (agent.status !== 'ok') {
+      setView('settings');
+      showNotice('Connect the Agent folder to customize this page.', { error: true });
+      return;
+    }
+    const access = siteAccessFor(tab.url);
+    if (!access || !await chrome.permissions.request(access)) return;
+    await chrome.tabs.update(tab.id, { active: true });
+    await appearanceAction('start', { tabId: tab.id, scope: 'design' });
+    expandedDesignHost = appearanceHost(tab.url);
+    scheduleRender();
+  } catch (error) {
+    showNotice(esc(error.message), { error: true });
+  }
+}
+
+function siteAccessFor(url) {
+  const host = appearanceHost(url);
+  return host ? { origins: [`https://${host}/*`, `http://${host}/*`] } : null;
+}
+
+async function handleAppearanceClick(action) {
+  try {
+    const active = state.tabs.find((tab) => tab.active && tab.windowId === windowId);
+    if (action === 'disclose') {
+      const host = appearanceHost(active?.url);
+      expandedDesignHost = expandedDesignHost === host ? null : host;
+      removeSiteHost = null;
+      renderAppearance();
+      return;
+    }
+    if (action === 'start-design') return startAppearance(active);
+    if (action === 'confirm-remove' || action === 'cancel-remove') {
+      removeSiteHost = action === 'confirm-remove' ? appearanceHost(active.url) : null;
+      renderAppearance();
+      $('#appearance-editor [data-act="appearance-' + (removeSiteHost ? 'cancel-remove' : 'confirm-remove') + '"]')?.focus();
+      return;
+    }
+    if (action === 'toggle-site' || action === 'clear-site') {
+      const host = appearanceHost(active.url);
+      if (action === 'clear-site' && removeSiteHost !== host) return;
+      await appearanceAction(action, { tabId: active.id, host });
+      removeSiteHost = null;
+      return;
+    }
+    if (action === 'copy') {
+      const { page, title, scope } = state.appearance;
+      await navigator.clipboard.writeText(
+        scope !== 'pin'
+          ? `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent Folder. If I haven’t given creative direction, ask what I want the design to feel like or what gets in my way. Start from the page overview, then use inspectPage on the relevant regions. In previewAppearance, choose page scope for changes to this page’s layout and site scope for changes intended across the host. Adapt existing patterns when I refer to another page’s look. Offer inspector choices for meaningful site design decisions. Apply clear requests and layout fixes directly. I’ll save the look from the Snark sidebar.`
+          : `Help me customize ${title} (${page}) in Snark. Read AGENTS.md and appearanceSession in state.json from my connected Snark Agent folder. Inspect a region with inspectPage when needed, then send previewAppearance commands as I describe changes. Wait for my direction before the first change. I’ll save the look from the Snark sidebar.`
+      );
+      showNotice('Agent prompt copied.');
+      return;
+    }
+    await appearanceAction(action);
+    if (action === 'save') showNotice('Design saved.');
+  } catch (error) {
+    showNotice(esc(error.message), { error: true });
+  }
+}
+
 // ---------------------------------------------------------------- context menus
+function appearanceMenuItems(tab, pin) {
+  const url = tab?.url ?? pin?.url;
+  if (!appearanceHost(url)) return [];
+  const available = !!tab && tab.windowId === windowId && !!appearanceHost(tab.url);
+  return [
+    { label: 'Customize Design', disabled: !available, run: () => startAppearance(tab) },
+    '-',
+  ];
+}
+
 function menuFor(row) {
   const { kind, id } = row?.dataset ?? {};
 
@@ -962,12 +1200,16 @@ function menuFor(row) {
     const open = !!tab;
     const drifted = open && tab.url !== p.url;
     return [
+      ...appearanceMenuItems(tab, p),
       ...openCopyItems(p.url, tab),
       '-',
       { label: 'Rename…', run: () => renameRow(row) },
       { label: 'Replace pinned URL with current page', disabled: !drifted, run: () => T.setPinUrlToCurrent(id) },
       { label: 'Edit pinned URL…', run: () => startRename(row, p.url, (v) => T.updateNode(id, { url: normalizeUrl(v) }), { selector: '.sub' }) },
       { label: 'Go back to pinned URL', disabled: !drifted, run: () => T.resetPin(id) },
+      ...(hasCustomAppearance(p) || hasDeepBlue(p) ? [{
+        label: 'Restore default appearance', run: () => T.updateNode(id, { appearance: null, background: null }),
+      }] : []),
       { label: 'Add to Favorites', run: () => F.addFav({ url: p.url, title: p.title }) },
       ...moveToSpaceItems((key) => async () => T.moveTo(id, await rootIdFor(key), null, opts()), id),
       '-',
@@ -1055,6 +1297,7 @@ function menuFor(row) {
     const own = state.spaces.find((s) => s.group && s.group.id === t.groupId);
     const pinTarget = own ?? here;
     return [
+      ...appearanceMenuItems(t),
       ...openCopyItems(t.url, t),
       '-',
       pinTarget
@@ -1209,6 +1452,19 @@ document.addEventListener('click', async (e) => {
       case 'agent-undo': await agentUndoClick(actEl.dataset.cmd); return;
       case 'agent-undo-force': await agentUndoClick(actEl.dataset.cmd, true); return;
       case 'notice-close': hideNotice(); return;
+      case 'appearance-control-switch':
+        await setAppearanceControl(actEl, actEl.getAttribute('aria-checked') !== 'true');
+        return;
+      case 'appearance-copy':
+      case 'appearance-compare':
+      case 'appearance-save':
+      case 'appearance-disclose':
+      case 'appearance-start-design':
+      case 'appearance-toggle-site':
+      case 'appearance-confirm-remove':
+      case 'appearance-cancel-remove':
+      case 'appearance-clear-site':
+      case 'appearance-discard': await handleAppearanceClick(actEl.dataset.act.slice('appearance-'.length)); return;
       case 'arch-restore-last': hideNotice(); await restoreArchived(actEl.dataset.cmd); return;
       case 'import-file': $('#import-input').click(); return;
       case 'import-paste': {
@@ -1511,7 +1767,7 @@ document.addEventListener('dragend', () => {
 
 // ---------------------------------------------------------------- live updates
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'sync' || (area === 'local' && (changes.tree || changes.archive || changes.favorites || changes.favicons)) || (area === 'session' && (changes.pinLinks || changes.favLinks))) scheduleRender();
+  if (area === 'sync' || (area === 'local' && (changes.tree || changes.archive || changes.favorites || changes.favicons || changes[SITE_APPEARANCES])) || (area === 'session' && (changes.pinLinks || changes.favLinks || changes[APPEARANCE_SESSION]))) scheduleRender();
 });
 for (const ev of ['onUpdated', 'onRemoved', 'onCreated', 'onMoved', 'onAttached', 'onDetached']) {
   chrome.tabs[ev].addListener(scheduleRender);

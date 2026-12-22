@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openSnark, reloadPanel, seed, space, pollChrome } from './fixture.js';
+import { connectAgentFolder, openSnark, reloadPanel, seed, space, pollChrome } from './fixture.js';
 
 async function settings(t) {
   const app = await openSnark(t);
@@ -108,17 +108,6 @@ test('export reports clipboard success separately from a completed download and 
   await panel.locator('#backup-status').filter({ hasText: 'Saved to Downloads.' }).waitFor();
 });
 
-// Stand in for the native picker with a real directory confined to the disposable profile.
-async function connect(panel) {
-  await panel.evaluate(() => {
-    window.showDirectoryPicker = async () =>
-      (await navigator.storage.getDirectory()).getDirectoryHandle('Snark data', { create: true });
-  });
-  await panel.locator('[data-act="agent-choose"]').click();
-  await panel.locator('#agent-status').filter({ hasText: 'Connected to “Snark data”' }).waitFor();
-  await pollChrome(panel, async () => (await chrome.storage.local.get('agentFolder')).agentFolder?.name === 'Snark data');
-}
-
 test('agent picker cancellation, access errors, connection and disconnect update the panel', async (t) => {
   const { panel } = await settings(t);
   const choose = panel.locator('[data-act="agent-choose"]');
@@ -128,7 +117,7 @@ test('agent picker cancellation, access errors, connection and disconnect update
   await panel.evaluate(() => { window.showDirectoryPicker = async () => { throw new Error('<b>read-only</b>'); }; });
   await choose.click();
   await panel.locator('#notice.err').filter({ hasText: '<b>read-only</b>' }).waitFor();
-  await connect(panel);
+  await connectAgentFolder(panel);
   assert.equal(await panel.locator('#notice').isVisible(), false);
   const files = await panel.evaluate(async () => {
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Snark data');
@@ -143,7 +132,7 @@ test('agent picker cancellation, access errors, connection and disconnect update
 
 test('a saved folder can reconnect after a denial without overlapping permission prompts', async (t) => {
   const { panel } = await settings(t);
-  await connect(panel);
+  await connectAgentFolder(panel);
   await panel.addInitScript(() => {
     FileSystemHandle.prototype.queryPermission = async () => 'prompt';
     window.prompts = 0;
@@ -180,7 +169,7 @@ test('a saved folder can reconnect after a denial without overlapping permission
 
 test('a lost folder or worker during startup leaves Settings usable', async (t) => {
   const { context, panel } = await settings(t);
-  await connect(panel);
+  await connectAgentFolder(panel);
   const unavailable = await context.newPage();
   await unavailable.addInitScript(() => {
     FileSystemHandle.prototype.queryPermission = async () => { throw new Error('folder lost'); };

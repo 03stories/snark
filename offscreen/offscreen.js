@@ -63,7 +63,9 @@ async function applyViaWorker(command) {
   return r ?? { status: 'error', error: 'Snark’s background script didn’t answer' };
 }
 
-const announce = (result) => chrome.runtime.sendMessage({ type: 'agent-applied', result }).catch(() => {}); // the sidebar shows a notice with Undo
+const announce = (result) => {
+  if (!result.quiet) chrome.runtime.sendMessage({ type: 'agent-applied', result }).catch(() => {});
+};
 
 async function tick() {
   if (busy) return;
