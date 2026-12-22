@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Inbox-style designs can open a clicked row in the right pane of an existing Chrome split while keeping the list in place.
+- Click a row or use Up and Down in an inbox-style design to open the selected item in the right-hand Viewer. On supported Chrome versions, Snark reopens the Viewer when needed.
 - A site’s text-size slider can also resize matching text and rows in individual page designs.
 - The Customize Site prompt asks for creative direction and guides agents toward live inspector choices. Draft-only choices keep the selected look when you save.
 - Site looks can include switches, sliders, and dropdowns that you can tweak directly in the sidebar. The site appearance switch now shows its state visually.

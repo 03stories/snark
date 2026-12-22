@@ -6,6 +6,7 @@ import { SPACE_COLORS as COLORS } from './tree.js';
 
 // sha256 of earlier, unedited AGENTS.md versions, which are safe to replace on upgrade.
 export const AGENTS_MD_REPLACEABLE = [
+  'ff6d753db7234381283efc8435785abeb384811b5ea3e43e1cae87c6cf036d16', // AGENTS.md v21
   '485bdd50f73c0f66177d7bc73a9305194449762d4a6c5c35413f50fb75f05a60', // AGENTS.md v20
   '2b36c51b1b1f50984e8fe8a7fb26705ea039a186384af46464baedcef93d8ab0', // AGENTS.md v19
   '8fe6c3035bb855423068a95ecb56030e30c6516ba28d09aabeea5b712eebc5de', // AGENTS.md v18
@@ -28,7 +29,7 @@ export const AGENTS_MD_REPLACEABLE = [
   '77eb9e716243b51b300d77cbb91fb527ba6d08d8c171be9f87476bea9a0672b5', // AGENTS.md v13
 ];
 
-export const AGENTS_MD = `<!-- Snark AGENTS.md v21. Edit freely: Snark only replaces unedited copies. -->
+export const AGENTS_MD = `<!-- Snark AGENTS.md v22. Edit freely: Snark only replaces unedited copies. -->
 # Snark agent folder
 
 This folder is a two-way bridge to **Snark**, a spaces-and-pinned-tabs sidebar extension running in
@@ -185,8 +186,9 @@ current bindings, or send an empty array to remove them. Unavailable sliders lea
 
 For an inbox-style page, a page preview can include
 \`"viewer":{"rowSelector":".result-row","linkSelector":"a.permalink"}\`.
-When the list is on the left of an existing Chrome split with a same-origin tab on the right, a
-plain row click opens its matching link in the right pane. Choose a selector for the row and a
+Clicking a row or stepping through the list with Up and Down opens its same-origin link in the
+right pane. Where Chrome supports creating a split, Snark opens the right pane if it is missing.
+Choose a selector for the row and a
 selector for a real permalink within it. The selected row can be styled with
 \`[data-snark-viewer-selected]\`. Omit \`viewer\` to keep the current mapping, or use \`null\` to remove it.
 The page overview lists the saved mapping as \`pageViewer\` and the active mapping as \`viewer\`.

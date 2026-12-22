@@ -5,7 +5,7 @@ import {
   pageSliderBindings, resolveAppearanceControls, resolvePageAppearance, saveAppearanceControls, validControlValue,
 } from '../core/pin-appearance.js';
 import { describePage } from './appearance-inspect.js';
-import { configureViewer, findViewerTab, normalizeViewer, openViewerLink } from './appearance-viewer.js';
+import { canCreateViewerTab, configureViewer, findViewerTab, normalizeViewer, openViewerLink } from './appearance-viewer.js';
 
 const APPLIED = 'pinAppearanceApplied';
 const origin = 'USER';
@@ -92,7 +92,9 @@ async function updateStylesheet(tabId, previous, next) {
 
 async function syncViewer(tab, previous, next, config) {
   const peer = next && config ? await findViewerTab(tab) : null;
-  const viewer = peer ? { ...normalizeViewer(config), page: pageKey(tab.url), tabId: peer.id } : null;
+  const viewer = next && config && (peer || canCreateViewerTab(tab))
+    ? { ...normalizeViewer(config), page: pageKey(tab.url) } : null;
+  if (viewer && peer) next.viewerTabId = peer.id;
   if (viewer && previous?.documentId === next.documentId && previous.viewer
       && Object.entries(viewer).every(([key, value]) => previous.viewer[key] === value)) {
     next.viewer = viewer;
@@ -159,7 +161,12 @@ async function reconcile(tabId) {
   if (tabId != null) {
     ids.add(tabId);
     for (const [sourceId, entry] of Object.entries(applied)) {
-      if (entry.viewer?.tabId === tabId) ids.add(Number(sourceId));
+      if (entry.viewerTabId === tabId) ids.add(Number(sourceId));
+    }
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (tab?.splitViewId >= 0) {
+      const peers = await chrome.tabs.query({ windowId: tab.windowId, splitViewId: tab.splitViewId });
+      for (const peer of peers) ids.add(peer.id);
     }
   }
   else {
