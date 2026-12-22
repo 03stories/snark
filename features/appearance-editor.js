@@ -268,7 +268,7 @@ async function sidebarAction(message) {
         site.controls = controls;
       });
     }
-    else if (message.action === 'clear-site') {
+    else {
       const session = await getSession();
       if (session?.scope !== 'pin' && appearanceHost(session?.page) === host) {
         await chrome.storage.session.remove(APPEARANCE_SESSION);
@@ -334,7 +334,7 @@ async function previewDraft(session, rules, controls) {
   const revision = session.revision + 1;
   const scope = session.scope ?? 'pin';
   const draft = { page: session.page, revision, rules, ...(scope === 'site' ? { controls } : {}),
-    ...(scope === 'page' ? { sliderBindings: session.sliderBindings ?? [], viewer: session.viewer ?? null } : {}) };
+    ...(scope === 'page' ? { sliderBindings: session.sliderBindings, viewer: session.viewer ?? null } : {}) };
   if (scope === 'pin') await T.mutate(async (tree) => {
     const pin = validatePin(tree, await T.getLinks(), session.pinId, session.tabId, session.page);
     pin.appearanceDraft = draft;

@@ -44,7 +44,15 @@ test('the site menu replaces the preset and the card persists its switch and con
   const remove = card.getByRole('button', { name: 'Remove design' });
   await remove.click();
   await card.getByText(`Remove the design for ${host}?`).waitFor();
+  const oldConfirmation = await card.getByRole('button', { name: 'Remove', exact: true }).elementHandle();
   await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await card.getByRole('switch', { checked: true }).waitFor();
+  // A queued click from an obsolete confirmation must not delete the design.
+  await oldConfirmation.evaluate((button) => {
+    document.getElementById('appearance-editor').append(button);
+    button.click();
+    button.remove();
+  });
   await card.getByRole('switch', { checked: true }).waitFor();
   await remove.click();
   await card.getByRole('button', { name: 'Remove', exact: true }).click();

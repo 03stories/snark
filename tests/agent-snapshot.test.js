@@ -57,3 +57,53 @@ test('offline spaces and archived folders keep their contents with missing metad
   assert.equal(snapshot.archive.items[0].fromSpace, null);
   assert.equal(snapshot.archive.items[0].items[0].title, 'Old');
 });
+
+test('the Agent snapshot presents both saved layers and preserves the other scope’s draft', async () => {
+  const { gatherSnapshot } = await import('../core/agent-snapshot.js');
+  const { tabFixture } = await import('./tab-fixture.js');
+  const page = 'https://dash.example/';
+  const rules = [{ selector: 'body', declarations: { 'font-size': '20px' } }];
+  const controls = [{ id: 'size', type: 'slider', value: 100 }];
+  const sliderBindings = [{ control: 'size', selector: 'body', property: 'font-size' }];
+  const viewer = { rowSelector: 'article', linkSelector: 'a' };
+  const siteDraft = { revision: 2, rules, controls };
+  const pageDraft = { revision: 3, rules, sliderBindings, viewer };
+  const active = { id: 'design', title: 'Dashboard', page, revision: 4, previewing: true, inspection: { page } };
+  const { session, local } = tabFixture({
+    local: {
+      tree: [tree[0], { ...tree[1], appearance: { page, rules } }],
+      siteAppearances: { 'dash.example': { rules, controls, draft: siteDraft, pages: {
+        '/': { rules, sliderBindings, viewer, draft: pageDraft },
+      } } },
+    },
+  });
+  chrome.windows.getLastFocused = async () => ({ id: 1 });
+  chrome.runtime = { getManifest: () => ({ version: '9.9' }) };
+  const gather = () => gatherSnapshot(async () => ({}));
+  session.pinAppearanceSession = { ...active, scope: 'site', rules, controls };
+  let snapshot = await gather();
+  assert.equal(snapshot.spaces[0].items[0].customAppearance, true);
+  assert.deepEqual(snapshot.appearanceSession, {
+    ...active, pinId: undefined, scope: 'site', siteRules: rules, siteControls: controls,
+    pageRules: rules, pageSliderBindings: sliderBindings, pageViewer: viewer,
+    pageDraft, rules, controls,
+  });
+
+  session.pinAppearanceSession = { ...active, scope: 'page', savedRules: rules, sliderBindings, viewer };
+  snapshot = await gather();
+  assert.deepEqual(snapshot.appearanceSession, {
+    ...active, pinId: undefined, scope: 'page', siteRules: rules, siteControls: controls,
+    pageRules: rules, pageSliderBindings: sliderBindings, pageViewer: viewer,
+    siteDraft, rules, sliderBindings, viewer,
+  });
+
+  delete local.siteAppearances;
+  session.pinAppearanceSession = { ...active, savedRules: rules };
+  assert.equal((await gather()).appearanceSession.scope, 'pin');
+  session.pinAppearanceSession.scope = 'page';
+  const emptyPage = (await gather()).appearanceSession;
+  assert.deepEqual(emptyPage.sliderBindings, []);
+  assert.equal(emptyPage.viewer, null);
+  session.pinAppearanceSession.scope = 'site';
+  assert.deepEqual((await gather()).appearanceSession.controls, []);
+});

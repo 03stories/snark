@@ -27,6 +27,23 @@ const instrument = instrumentLib.createInstrumenter({
   esModules: true, coverageGlobalScope: 'globalThis', coverageGlobalScopeFunc: false,
 });
 
+// Chrome serializes these functions without their module scope. Give the
+// instrumented copies their own initializer, sharing the original counters.
+const isolatedFunctions = {
+  'features/appearance-inspect.js': 'describePage',
+  'features/appearance-viewer.js': 'configureViewer',
+};
+
+function instrumentIsolatedFunction(code, name) {
+  const initializer = code.match(/^(function (cov_\w+)\(\)\{.*?)\2\(\);/s)?.[1];
+  const entry = `export function ${name}(`;
+  if (!initializer || !code.includes(entry)) throw new Error(`Could not instrument isolated function ${name}`);
+  const start = code.indexOf(entry);
+  // The isolated entry point is the last declaration in each of these modules.
+  return code.slice(0, start) + `${entry}...args){${initializer}return ${name}(...args);`
+    + code.slice(start + 'export '.length) + '\n}';
+}
+
 function prepare() {
   fs.mkdirSync(raw);
   for (const file of runtimeFiles(root)) {
@@ -38,7 +55,8 @@ function prepare() {
     }
     const code = instrument.instrumentSync(fs.readFileSync(file, 'utf8'), file);
     coverage.addFileCoverage(instrument.lastFileCoverage()); // Includes never-imported modules at zero.
-    fs.writeFileSync(dest, code);
+    const isolated = isolatedFunctions[file];
+    fs.writeFileSync(dest, isolated ? instrumentIsolatedFunction(code, isolated) : code);
   }
   fs.cpSync('tests', path.join(extension, 'tests'), { recursive: true });
 }

@@ -2,13 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate as settle } from 'node:timers/promises';
 import { tabFixture } from './tab-fixture.js';
-import { applyCommand, undo } from '../core/agent-ops.js';
+import { applyCommand, diffChanges, undo } from '../core/agent-ops.js';
 import { buildSnapshot } from '../core/agent-snapshot.js';
 import { X_ACCESS, isXHome } from '../core/pin-appearance.js';
 import { init } from '../features/pin-appearance.js';
 
 const work = { id: 'work', type: 'folder', parent: null, title: 'Work' };
 const x = { id: 'x', type: 'pin', parent: 'work', title: 'Home / X', url: 'https://x.com/home' };
+
+test('the undo journal compares saved appearance data by value', () => {
+  const before = { ...x, appearance: { page: x.url, rules: [{ selector: 'body', declarations: { color: 'red' } }] } };
+  const after = structuredClone(before);
+  assert.deepEqual(diffChanges([before], [after], [], []).modified, []);
+  after.appearance.rules[0].declarations.color = 'blue';
+  assert.deepEqual(diffChanges([before], [after], [], []).modified.map(({ before, after }) => [before, after]), [[before, after]]);
+});
 
 test('Agent background updates are pin-scoped, appear in the snapshot, and can be undone', async () => {
   const { local } = tabFixture({ local: { tree: [work, x, { ...x, id: 'other', url: 'https://example.test/' }] } });

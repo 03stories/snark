@@ -85,6 +85,15 @@ test('offscreen keeps the latest snapshot while disconnected and processes each 
     { target: 'sw', type: 'agent-apply', command },
     { type: 'agent-applied', result },
   ]);
+  const inspection = { op: 'inspectPage', session: 'active-design' };
+  inbox.put('02.json', JSON.stringify(inspection));
+  chrome.runtime.sendMessage = async (msg) => {
+    sent.push(msg);
+    return { status: 'ok', quiet: true, inspection: { elements: [] } };
+  };
+  await tick();
+  assert.equal(JSON.parse(processed.read('02.result.json')).quiet, true);
+  assert.deepEqual(sent.slice(2), [{ target: 'sw', type: 'agent-apply', command: inspection }]);
 });
 
 test('missing and rejected worker replies become individual errors in processed/', async (t) => {

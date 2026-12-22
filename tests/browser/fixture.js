@@ -1,16 +1,17 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { runtimeFiles } from '../../tools/runtime-files.mjs';
 
 const extension = process.env.SNARK_EXTENSION || fileURLToPath(new URL('../../', import.meta.url));
 export const site = 'http://127.0.0.1:8173';
 
-export async function openSnark(t) {
+export async function openSnark(t, { siteAccess = false } = {}) {
   const profile = await mkdtemp(join(tmpdir(), 'snark-browser-'));
   let context;
   t.after(async () => {
@@ -20,9 +21,22 @@ export async function openSnark(t) {
       try { await context?.close(); } finally { await rm(profile, { recursive: true, force: true }); }
     }
   });
-  context = await chromium.launchPersistentContext(profile, {
+  let source = extension;
+  if (siteAccess) {
+    source = join(profile, 'extension');
+    for (const file of runtimeFiles(extension)) {
+      const dest = join(source, file);
+      await mkdir(dirname(dest), { recursive: true });
+      await copyFile(join(extension, file), dest);
+    }
+    const manifestPath = join(source, 'manifest.json');
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    manifest.host_permissions = ['http://127.0.0.1/*', 'https://127.0.0.1/*'];
+    await writeFile(manifestPath, JSON.stringify(manifest));
+  }
+  context = await chromium.launchPersistentContext(join(profile, 'chrome'), {
     channel: 'chromium',
-    args: [`--disable-extensions-except=${extension}`, `--load-extension=${extension}`],
+    args: [`--disable-extensions-except=${source}`, `--load-extension=${source}`],
     viewport: { width: 420, height: 800 },
   });
   context.setDefaultTimeout(8000);
@@ -35,11 +49,22 @@ export async function openSnark(t) {
   const panel = context.pages()[0] ?? await context.newPage();
   await panel.goto(`${origin}/sidepanel/sidepanel.html`);
   await panel.locator('#bar [data-act="new-space"]').waitFor();
-  return { context, panel, origin };
+  return { context, panel, origin, worker };
 }
 
 async function saveCoverage(target) {
   const value = await target.evaluate(() => JSON.stringify(globalThis.__coverage__));
+  if (value) await writeFile(join(process.env.SNARK_COVERAGE, randomUUID() + '.json'), value);
+}
+
+export async function saveIsolatedCoverage(worker, tabId) {
+  if (!process.env.SNARK_COVERAGE) return;
+  const value = await worker.evaluate(async (tabId) => {
+    const [{ result }] = await chrome.scripting.executeScript({
+      target: { tabId }, func: () => JSON.stringify(globalThis.__coverage__),
+    });
+    return result;
+  }, tabId);
   if (value) await writeFile(join(process.env.SNARK_COVERAGE, randomUUID() + '.json'), value);
 }
 
@@ -88,6 +113,17 @@ export async function startDrag(panel, source) {
 
 export async function seed(panel, tree) {
   await panel.evaluate((tree) => chrome.storage.local.set({ tree }), tree);
+}
+
+// Exercise Agent Folder setup with a real directory in the disposable profile.
+export async function connectAgentFolder(panel) {
+  await panel.evaluate(() => {
+    window.showDirectoryPicker = async () =>
+      (await navigator.storage.getDirectory()).getDirectoryHandle('Snark data', { create: true });
+  });
+  await panel.locator('[data-act="agent-choose"]').click();
+  await panel.locator('#agent-status').filter({ hasText: 'Connected to “Snark data”' }).waitFor();
+  await pollChrome(panel, async () => (await chrome.storage.local.get('agentFolder')).agentFolder?.name === 'Snark data');
 }
 
 export async function menu(panel, target, label) {
